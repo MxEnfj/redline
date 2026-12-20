@@ -1,0 +1,58 @@
+/* Loading screen: the red logo lies over the black one and is revealed along the bolt. */
+@property --fill {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 4vh;
+  font-family: 'Inter Variable', system-ui, sans-serif;
+  color: #8d929c;
+  background: linear-gradient(165deg, #20252a, #12161a 45%, #06080c);
+}
+#splash p { margin: 0; }
+
+.sp-mark { position: relative; width: min(54vw, 236px); aspect-ratio: 768 / 647; }
+.sp-mark::before {
+  content: '';
+  position: absolute;
+  inset: -28%;
+  background: radial-gradient(closest-side, rgb(229 38 43 / .26), transparent);
+  opacity: 0;
+}
+.sp-mark img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sp-fill {
+  /* 51deg is the bolt's own direction, from its lower left tip to its upper right one. */
+  -webkit-mask-image: linear-gradient(51deg, #000 calc(var(--fill) - 5%), transparent var(--fill));
+  mask-image: linear-gradient(51deg, #000 calc(var(--fill) - 5%), transparent var(--fill));
+}
+.sp-word { width: min(74vw, 300px); margin-top: 22px; }
+.sp-line { width: min(76vw, 310px); height: 2px; margin: 12px 0 11px; background: linear-gradient(90deg, transparent, #e5262b 35%, #ff8a80 50%, #e5262b 65%, transparent); }
+.sp-tag { font-size: 16px; letter-spacing: .14em; }
+
+.sp-foot { position: absolute; inset: auto 0 calc(env(safe-area-inset-bottom) + 26px); text-align: center; font-size: 11px; letter-spacing: .05em; }
+.sp-bar { width: 180px; height: 2px; margin: 9px auto; background: #24282e; }
+.sp-bar i { display: block; height: 100%; background: #c9cdd3; transform: scaleX(0); transform-origin: left; }
+
+#splash.go { animation: sp-out .2s 1.8s ease-in forwards; }
+.go .sp-fill { animation: sp-fill 1.6s cubic-bezier(.45, .05, .3, 1) forwards; }
+.go .sp-bar i { animation: sp-bar 1.6s cubic-bezier(.45, .05, .3, 1) forwards; }
+.go .sp-mark::before { animation: sp-glow 1.6s ease-in forwards; }
+
+@keyframes sp-fill { from { --fill: 6%; } to { --fill: 105%; } }
+@keyframes sp-bar { to { transform: none; } }
+@keyframes sp-glow { to { opacity: 1; } }
+@keyframes sp-out { to { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-fill { -webkit-mask-image: none; mask-image: none; }
+  .go .sp-mark::before { animation: none; }
+}

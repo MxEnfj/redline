@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0c0e" />
+    <title>Redline</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/src/splash.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#f4f5f7" />
+          <stop offset="1" stop-color="#b3b8c1" />
+        </linearGradient>
+        <symbol id="wordmark" viewBox="0 0 561 67">
+          <path d="M7.6 30.4H26L18.7 67H.2ZM5.6 0H71C84 0 91 7.5 89 19.5C87.2 33 79 42 64.5 44L81 67H59.3L33.2 30.8H60C66 30.8 69.4 28 70.4 22C71.2 17 69 14.8 63 14.8H18.5ZM106 0H179.2L170.5 14.8H103ZM99.5 26.6H165.2L162.5 40H115.3L112.9 52H166.6L163.6 67H91.4ZM185.5 0H245C260 0 268 8 265.5 23L260.5 47C257.5 60 248 67 233 67H176.3L184.4 26.6H202.7L197.6 52H229C236.5 52 241 48.5 242.5 42L246.6 23.5C247.8 17.5 245 14.8 239 14.8H196.3ZM283.1 0H301.6L291.2 52H338.4L335.4 67H269.7ZM360.9 0H379.3L365.9 67H347.5ZM393.2 0H412.8L446.7 44.8L455.7 0H474L460.6 67H440.5L407 22.6L398.1 67H379.8ZM488.5 0H561L552.8 14.8H485.6ZM482.2 26.6H547.8L545.1 40H498L495.6 52H549.5L546.5 67H474.1Z" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div id="root"></div>
+
+    <div id="splash" aria-hidden="true">
+      <div class="sp-mark">
+        <img src="/logo-dark.webp" alt="" width="768" height="647" />
+        <img src="/logo-red.webp" alt="" width="768" height="647" class="sp-fill" />
+      </div>
+      <svg class="sp-word" viewBox="0 0 561 67" fill="url(#silver)"><use href="#wordmark" /></svg>
+      <div class="sp-line"></div>
+      <p class="sp-tag">POWER &amp; OUTPUT</p>
+      <div class="sp-foot">
+        <p>v1.0 • PERFORMANCE SYSTEM</p>
+        <div class="sp-bar"><i></i></div>
+        <p>CALIBRATING POWER...</p>
+      </div>
+    </div>
+    <script>
+      // Starts the 2 second fill once both logos can be drawn, then clears the way for the app.
+      ;(() => {
+        const splash = document.getElementById('splash')
+        const ready = Promise.allSettled([...splash.querySelectorAll('img')].map((img) => img.decode()))
+        Promise.race([ready, new Promise((done) => setTimeout(done, 1500))]).then(() => {
+          splash.classList.add('go')
+          setTimeout(() => splash.remove(), 2000)
+        })
+      })()
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
