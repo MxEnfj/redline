@@ -102,7 +102,7 @@ function EffectIcons({ effects, timers, onOpen }) {
   )
 }
 
-export default function Gauge({ livePower, avgPower, baseline, actionScore, asleep, intro, effects = [], timers = [], onLongPress, onEffects }) {
+export default function Gauge({ livePower, avgPower, baseline, actionScore, asleep, recovery, intro, effects = [], timers = [], onLongPress, onEffects }) {
   const real = { livePower, avgPower, baseline, actionScore }
   // Before the opening animation starts, everything waits at zero.
   const target = intro === 0 ? { ...real, livePower: 0, avgPower: 0, actionScore: 0 } : real
@@ -111,7 +111,7 @@ export default function Gauge({ livePower, avgPower, baseline, actionScore, asle
   const press = useLongPress(onLongPress, { ms: 1000 })
   const tremor = useRef(null)
   const settled = intro > 0 && Math.abs(v.livePower - livePower) < 0.5
-  useTremor(tremor, livePower, settled && !asleep)
+  useTremor(tremor, livePower, settled && !asleep && !recovery)
 
   const solidTo = Math.min(v.actionScore, v.avgPower)
   const pinned = Math.round(v.actionScore - MAX)

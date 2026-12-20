@@ -6,6 +6,11 @@
   --white: #f4f5f7;
   --muted: #7d828c;
   --red: #e5262b;
+  --red-text: #f0383d;
+  --red-press: #c41d22;
+  --red-tint: #2a1315;
+  --red-fill: #1b0c0e;
+  --needle: var(--red);
   --digits: 'Orbitron Variable', sans-serif;
   color-scheme: dark;
   accent-color: var(--red);
@@ -55,14 +60,14 @@ main.debugging { padding-bottom: 62vh; }
 .g-label { font-size: 12px; font-weight: 500; fill: var(--muted); dominant-baseline: central; }
 .g-track, .g-action, .g-unused, .g-overwork { stroke-width: 13; }
 .g-track { stroke: #191b20; }
-.g-track-red { stroke: #2a1315; }
+.g-track-red { stroke: var(--red-tint); }
 .g-action { stroke: var(--silver); }
 .g-unused { stroke: #6b707a; stroke-dasharray: 3.5 3; }
 .g-overwork { stroke: var(--red); }
 .g-pinned { font-size: 15px; font-weight: 700; fill: var(--red); }
 .gauge .g-triangle { fill: var(--silver); transition: fill .2s; }
 .gauge .g-triangle.red { fill: var(--red); }
-.gauge .g-needle path { fill: var(--red); }
+.gauge .g-needle path { fill: var(--needle); }
 .g-hub { fill: var(--bg); stroke: var(--red); stroke-width: 3; }
 .g-center { touch-action: manipulation; }
 .g-power { font-size: 50px; font-weight: 700; fill: var(--white); }
@@ -84,7 +89,7 @@ main.debugging { padding-bottom: 62vh; }
 .columns dd { margin-top: 3px; font: 700 22px/1.2 var(--digits); }
 .status { margin-top: 10px; padding: 13px 14px; font-weight: 600; }
 .red { color: var(--red); }
-.columns dd.red, .status.red { color: #f0383d; }
+.columns dd.red, .status.red { color: var(--red-text); }
 
 /* History */
 .history { margin-top: 22px; }
@@ -118,7 +123,7 @@ main.debugging { padding-bottom: 62vh; }
 }
 .bottom > * { pointer-events: auto; }
 .log-button { width: 100%; height: 54px; border-radius: 14px; background: var(--red); font-size: 16px; font-weight: 600; }
-.log-button:active { background: #c41d22; }
+.log-button:active { background: var(--red-press); }
 .toast { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding-left: 14px; background: #20232a; border: 1px solid #363a42; border-radius: 12px; font-size: 14px; animation: rise .18s ease-out; }
 .toast span { padding: 12px 0; }
 .toast button { min-height: 46px; padding: 0 16px; font-weight: 600; }
@@ -152,7 +157,7 @@ main.debugging { padding-bottom: 62vh; }
 .btn:active { background: #262930; }
 .btn.primary { background: var(--red); border-color: var(--red); }
 .btn.primary:disabled { background: #262930; border-color: #262930; color: var(--muted); cursor: default; }
-.btn.danger { border-color: transparent; color: #f0383d; }
+.btn.danger { border-color: transparent; color: var(--red-text); }
 .buttons, .sizes { display: flex; gap: 10px; }
 .buttons .btn, .sizes .btn { flex: 1; }
 .sizes .btn { min-height: 64px; }
@@ -174,7 +179,7 @@ main.debugging { padding-bottom: 62vh; }
 .segmented :checked + span { background: #2c3038; color: var(--white); }
 .segmented :focus-visible + span { outline: 2px solid var(--silver); }
 .hint { margin-top: 8px; font-size: 13px; color: var(--muted); }
-.error { color: #f0383d; font-size: 14px; }
+.error { color: var(--red-text); font-size: 14px; }
 
 @media (prefers-reduced-motion: reduce) {
   .sheet, .sheet::backdrop, .toast { animation: none; }
@@ -184,12 +189,12 @@ main.debugging { padding-bottom: 62vh; }
 .gauge.asleep .g-needle, .gauge.asleep .g-power, .gauge.asleep .g-hub { opacity: .4; }
 .g-effects { cursor: pointer; outline: none; }
 .g-effects:focus-visible .g-ring { stroke: var(--white); }
-.gauge .g-ring { fill: #1b0c0e; stroke: var(--red); stroke-width: 1.6; }
+.gauge .g-ring { fill: var(--red-fill); stroke: var(--red); stroke-width: 1.6; }
 .gauge .g-ring.silver { fill: #16181c; stroke: var(--silver); }
 .gauge .g-ring.more { fill: #16181c; stroke: #4a4f58; }
 .gauge .g-emoji { font-family: system-ui, sans-serif; font-size: 14px; dominant-baseline: central; }
 .gauge .g-more { font-size: 10px; font-weight: 700; fill: var(--silver); dominant-baseline: central; }
-.gauge .g-effect-value { font-size: 9.5px; font-weight: 700; fill: #f0383d; dominant-baseline: central; }
+.gauge .g-effect-value { font-size: 9.5px; font-weight: 700; fill: var(--red-text); dominant-baseline: central; }
 .gauge .g-effect-value.silver { fill: var(--silver); }
 
 .status-button { display: block; width: 100%; text-align: left; }
@@ -200,14 +205,14 @@ main.debugging { padding-bottom: 62vh; }
 /* Effects sheet */
 .effects-list li { display: flex; align-items: center; gap: 12px; padding: 11px 0; }
 .effects-list li + li { border-top: 1px solid var(--border); }
-.ring { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--red); background: #1b0c0e; font-size: 19px; }
+.ring { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--red); background: var(--red-fill); font-size: 19px; }
 .ring.silver { border-color: var(--silver); background: #16181c; }
 .effects-text { flex: 1; min-width: 0; }
 .effects-text span { display: block; }
 .effects-text .muted { font-size: 12.5px; }
 .effects-num { text-align: right; white-space: nowrap; }
 .effects-num b { display: block; font: 700 19px/1.2 var(--digits); color: var(--white); }
-.effects-num b.red { color: #f0383d; }
+.effects-num b.red { color: var(--red-text); }
 .effects-num span { font: 500 11px/1.3 var(--digits); color: var(--muted); }
 
 /* Mood check */
@@ -291,7 +296,7 @@ main.debugging { padding-bottom: 62vh; }
 /* Live modifier on log rows */
 .mod { margin-left: auto; padding-left: 10px; display: flex; flex-direction: column; align-items: flex-end; align-self: center; line-height: 1.15; white-space: nowrap; }
 .mod b { font: 700 15px/1.2 var(--digits); color: var(--white); }
-.mod b.neg, .timer-text b.neg { color: #f0383d; }
+.mod b.neg, .timer-text b.neg { color: var(--red-text); }
 .mod small { font-size: 11px; color: var(--muted); }
 .timer-text b { font-family: var(--digits); font-weight: 700; }
 .timer-text b.pos { color: var(--white); }
@@ -312,3 +317,16 @@ main.debugging { padding-bottom: 62vh; }
 .explain li { position: relative; padding-left: 14px; font-size: 14px; line-height: 1.45; }
 .explain li::before { content: ''; position: absolute; left: 2px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--red); }
 .explain > p { margin-top: 16px; }
+
+/* Recovery mode: while a Sleep or Nap timer runs, every red turns cyan (the logo stays as it is). */
+html.recovery {
+  --red: #00e1ff;
+  --red-text: #01e2fe;
+  --red-press: #01d6fe;
+  --red-tint: #0a2a30;
+  --red-fill: #06191d;
+  --needle: #2cd8ec;
+}
+html.recovery .btn.primary { color: var(--bg); }
+.log-button:disabled { background: #262930; color: var(--muted); cursor: not-allowed; }
+.status-button:disabled { cursor: not-allowed; opacity: .5; }

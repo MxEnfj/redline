@@ -113,6 +113,11 @@ function App({ debug, setDebug, remount }) {
   const asleep = !!result?.asleep && !o.livePower.on
   const runningIds = new Set(entries?.filter((e) => e.type === 'timed' && e.end === null).map((e) => e.actionId))
   const checkDue = entries && !entries.some((e) => e.type === 'check' && Date.now() - Date.parse(e.start) < DAY)
+  // Recovery mode: a Sleep or Nap timer is running. Everything red turns cyan and logging waits.
+  const recovery = !!entries?.some((e) => (e.actionId === 'sleep' || e.actionId === 'nap') && e.end === null)
+  useEffect(() => {
+    document.documentElement.classList.toggle('recovery', recovery)
+  }, [recovery])
 
   const openDebug = () =>
     setDebug((d) => ({
@@ -158,6 +163,7 @@ function App({ debug, setDebug, remount }) {
         <Gauge
           {...scores}
           asleep={asleep}
+          recovery={recovery}
           intro={result ? intro : 0}
           effects={result?.effects ?? []}
           timers={debug.showTimers ? result?.timers ?? [] : []}
@@ -175,7 +181,7 @@ function App({ debug, setDebug, remount }) {
         <Columns scores={scores} potential={potential} intro={result ? intro : 0} />
 
         {!status.red && checkDue ? (
-          <button type="button" className="status status-button" onClick={() => setChecking(true)}>
+          <button type="button" className="status status-button" disabled={recovery} onClick={() => setChecking(true)}>
             Mood check <span className="muted">· none in the last 24 hours</span>
           </button>
         ) : (
@@ -210,7 +216,7 @@ function App({ debug, setDebug, remount }) {
             onClose={() => setDebug((d) => ({ ...d, open: false }))}
           />
         ) : (
-          <button type="button" className="log-button" onClick={() => setLogging(true)}>+ Log action</button>
+          <button type="button" className="log-button" disabled={recovery} onClick={() => setLogging(true)}>+ Log action</button>
         )}
       </div>
 
