@@ -2,12 +2,14 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const pad = (n) => String(n).padStart(2, '0')
 
-export const SIZES = [
-  { id: 'low', label: 'Low' },
-  { id: 'average', label: 'Average' },
-  { id: 'big', label: 'Big' },
-]
-export const sizeLabel = (id) => SIZES.find((s) => s.id === id)?.label ?? ''
+const SIZE_LABELS = { low: 'Low', small: 'Small', average: 'Average', big: 'Big' }
+/** Exercise is Small / Average / Big, everything else Low / Average / Big. */
+export const sizesFor = (actionId) =>
+  (actionId === 'exercise' ? ['small', 'average', 'big'] : ['low', 'average', 'big']).map((id) => ({ id, label: SIZE_LABELS[id] }))
+export const sizeLabel = (id) => SIZE_LABELS[id] ?? ''
+
+/** "1:05 left", from minutes. */
+export const minutesLeft = (mins) => `${Math.floor(mins / 60)}:${String(Math.max(0, Math.round(mins % 60))).padStart(2, '0')} left`
 
 export function time(iso) {
   const d = new Date(iso)

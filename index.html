@@ -45,6 +45,11 @@
         const ready = Promise.allSettled([...splash.querySelectorAll('img')].map((img) => img.decode()))
         Promise.race([ready, new Promise((done) => setTimeout(done, 1500))]).then(() => {
           splash.classList.add('go')
+          // The gauge starts its opening sweep as the loading screen fades.
+          setTimeout(() => {
+            window.splashLeaving = true
+            window.dispatchEvent(new Event('splash-leaving'))
+          }, 1800)
           setTimeout(() => splash.remove(), 2000)
         })
       })()

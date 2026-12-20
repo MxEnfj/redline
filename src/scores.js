@@ -1,15 +1,10 @@
-// The only place score values come from. Replace the body of getScores() with
-// real formulas later; the UI reads nothing else.
+// Derived numbers and the status line. Power itself comes from engine.js.
 
 export const DEFAULT_SCORES = {
   livePower: 50, // Power right now, 0 to 100
   avgPower: 50, // today's average Power, 0 to 100
   baseline: 50, // 4 week Power average, 0 to 100
   actionScore: 0, // today's Action Score, 0 and up
-}
-
-export function getScores() {
-  return { ...DEFAULT_SCORES }
 }
 
 export function derive({ livePower, avgPower, baseline, actionScore }) {

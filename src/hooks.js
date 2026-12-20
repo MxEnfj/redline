@@ -20,16 +20,28 @@ export function useNow(interval) {
   return now
 }
 
-/** Eases every number in `target` to its new value (ease out). */
-export function useTween(target, ms = 400) {
+/**
+ * Eases every number in `target` to its new value (ease out). A new `restartKey` replays the move
+ * from `from` over `restartMs`, for the opening animation.
+ */
+export function useTween(target, ms = 400, { restartKey, from, restartMs = ms } = {}) {
   const [shown, setShown] = useState(target)
   const current = useRef(target)
+  const lastRestart = useRef(restartKey)
   const key = JSON.stringify(target)
 
   useEffect(() => {
-    const from = current.current
     const to = JSON.parse(key)
-    if (JSON.stringify(from) === key) return
+    let start = current.current
+    let duration = ms
+    if (restartKey !== lastRestart.current) {
+      lastRestart.current = restartKey
+      if (from) {
+        start = { ...to, ...from }
+        duration = restartMs
+      }
+    }
+    if (JSON.stringify(start) === key) return
     const show = (v) => {
       current.current = v
       setShown(v)
@@ -37,14 +49,14 @@ export function useTween(target, ms = 400) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return show(to)
     const began = performance.now()
     let frame = requestAnimationFrame(function step(t) {
-      const p = Math.min(1, Math.max(0, (t - began) / ms))
+      const p = Math.min(1, Math.max(0, (t - began) / duration))
       if (p === 1) return show(to)
       const eased = 1 - (1 - p) ** 3
-      show(Object.fromEntries(Object.keys(to).map((k) => [k, from[k] + (to[k] - from[k]) * eased])))
+      show(Object.fromEntries(Object.keys(to).map((k) => [k, start[k] + (to[k] - start[k]) * eased])))
       frame = requestAnimationFrame(step)
     })
     return () => cancelAnimationFrame(frame)
-  }, [key, ms])
+  }, [key, ms, restartKey])
 
   return shown
 }

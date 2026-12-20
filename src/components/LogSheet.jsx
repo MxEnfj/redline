@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createAction, deleteAction, updateAction } from '../db'
-import { SIZES } from '../format'
+import { sizesFor } from '../format'
 import { useLongPress } from '../hooks'
 import ActionForm from './ActionForm'
 import Sheet from './Sheet'
@@ -16,7 +16,7 @@ function Tile({ action, running, onTap, onEdit }) {
   )
 }
 
-export default function LogSheet({ actions, runningIds, onLog, onClose }) {
+export default function LogSheet({ actions, runningIds, onLog, onCheck, onClose }) {
   const [view, setView] = useState({ name: 'grid' })
   const toGrid = () => setView({ name: 'grid' })
 
@@ -24,7 +24,7 @@ export default function LogSheet({ actions, runningIds, onLog, onClose }) {
     return (
       <Sheet key="log" title={`${view.action.emoji} ${view.action.name}`} onClose={onClose}>
         <div className="sizes">
-          {SIZES.map((s) => (
+          {sizesFor(view.action.id).map((s) => (
             <button type="button" key={s.id} className="btn" onClick={() => onLog(view.action, s.id)}>{s.label}</button>
           ))}
         </div>
@@ -59,7 +59,7 @@ export default function LogSheet({ actions, runningIds, onLog, onClose }) {
             key={action.id}
             action={action}
             running={runningIds.has(action.id)}
-            onTap={() => (action.type === 'sized' ? setView({ name: 'size', action }) : onLog(action))}
+            onTap={() => (action.type === 'check' ? onCheck() : action.type === 'sized' ? setView({ name: 'size', action }) : onLog(action))}
             onEdit={() => setView({ name: 'form', action })}
           />
         ))}

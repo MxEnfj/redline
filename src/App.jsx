@@ -1,34 +1,89 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, endEntry, logAction } from './db'
-import { shortDate, time } from './format'
-import { useNow } from './hooks'
-import { derive, getScores } from './scores'
+import { db, endEntry, exportAll, inSandbox, loadSandbox, logAction, saveCheck, setSandbox, wipeSandbox } from './db'
+import { DEFAULT_K, clearSnapshots, runEngine } from './engine'
+import { buildFixture, fixtureStats } from './fixtures'
+import { dayKey, shortDate, time } from './format'
+import { useNow, useTween } from './hooks'
+import { derive } from './scores'
+import DebugPanel from './components/DebugPanel'
 import EditEntry from './components/EditEntry'
+import EffectsSheet from './components/EffectsSheet'
 import Gauge from './components/Gauge'
 import History from './components/History'
 import LogSheet from './components/LogSheet'
-import TestPanel from './components/TestPanel'
+import MoodCheck from './components/MoodCheck'
 
-function Header() {
-  const now = useNow(60000)
+const DEBUG_START = {
+  open: false,
+  overrides: Object.fromEntries(['livePower', 'avgPower', 'baseline', 'actionScore'].map((k) => [k, { on: false, value: 50 }])),
+  travel: 0,
+  K: DEFAULT_K,
+  showTimers: false,
+  sandbox: false,
+  fixture: null,
+}
+const DAY = 24 * 3600 * 1000
+
+/** Debug settings live here, above the app, so switching to the sandbox can remount everything below. */
+export default function Root() {
+  const [debug, setDebug] = useState(DEBUG_START)
+  const [epoch, setEpoch] = useState(0)
+  return <App key={epoch} debug={debug} setDebug={setDebug} remount={() => setEpoch((e) => e + 1)} />
+}
+
+/** 0 until the loading screen starts to leave, then +1 on each fresh open (also after a minute in the background). */
+function useIntro() {
+  const [intro, setIntro] = useState(() => (!document.getElementById('splash') || window.splashLeaving ? 1 : 0))
+  useEffect(() => {
+    const go = () => setIntro((i) => Math.max(1, i))
+    window.addEventListener('splash-leaving', go)
+    let hiddenAt = 0
+    const onVisibility = () => {
+      if (document.hidden) hiddenAt = Date.now()
+      else if (hiddenAt && Date.now() - hiddenAt > 60000) setIntro((i) => i + 1)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('splash-leaving', go)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+  return intro
+}
+
+function Header({ now, debug }) {
   return (
     <header className="top">
-      <svg className="wordmark" viewBox="0 0 561 67" role="img" aria-label="Redline"><use href="#wordmark" /></svg>
-      <time>{shortDate(now)} · {time(now)}</time>
+      <span className="top-left">
+        {debug.sandbox && <b className="pill">Sandbox</b>}
+        {debug.travel !== 0 && <b className="pill">Time travel</b>}
+      </span>
+      <img className="top-logo" src="/logo-red.webp" alt="Redline" width="768" height="647" />
+      <time>{shortDate(now)} · {time(new Date(now).toISOString())}</time>
     </header>
   )
 }
 
-export default function App() {
-  const [scores, setScores] = useState(getScores)
-  const [testing, setTesting] = useState(false)
+function App({ debug, setDebug, remount }) {
   const [logging, setLogging] = useState(false)
+  const [checking, setChecking] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [showEffects, setShowEffects] = useState(false)
   const [toast, setToast] = useState(null)
+  const intro = useIntro()
 
-  const actions = useLiveQuery(() => db.actions.orderBy('order').filter((a) => !a.deletedAt).toArray())
+  const allActions = useLiveQuery(() => db.actions.orderBy('order').toArray())
   const entries = useLiveQuery(() => db.entries.orderBy('start').reverse().toArray())
+  const actions = allActions?.filter((a) => !a.deletedAt)
+
+  const now = useNow(60000)
+  const engineNow = now + debug.travel
+  const minute = Math.floor(engineNow / 60000)
+  const result = useMemo(
+    () => entries && allActions && runEngine({ entries, actions: allActions, now: minute * 60000, K: debug.K }),
+    [entries, allActions, minute, debug.K],
+  )
 
   useEffect(() => {
     if (!toast) return
@@ -46,14 +101,69 @@ export default function App() {
     }
   }
 
+  const engine = {
+    livePower: Math.round(result?.livePower ?? 0),
+    avgPower: Math.round(result?.avgPower ?? result?.livePower ?? 0),
+    baseline: Math.round(result?.baseline ?? 50),
+    actionScore: 0,
+  }
+  const o = debug.overrides
+  const scores = Object.fromEntries(Object.entries(engine).map(([k, v]) => [k, o[k].on ? o[k].value : v]))
   const { potential, status } = derive(scores)
+  const asleep = !!result?.asleep && !o.livePower.on
   const runningIds = new Set(entries?.filter((e) => e.type === 'timed' && e.end === null).map((e) => e.actionId))
+  const checkDue = entries && !entries.some((e) => e.type === 'check' && Date.now() - Date.parse(e.start) < DAY)
+
+  const openDebug = () =>
+    setDebug((d) => ({
+      ...d,
+      open: true,
+      // Sliders that aren't overriding start from what the engine shows now.
+      overrides: Object.fromEntries(Object.entries(d.overrides).map(([k, v]) => [k, v.on ? v : { ...v, value: engine[k] }])),
+    }))
+
+  const loadFixture = async (kind) => {
+    const { entries: fixture, day } = buildFixture(kind)
+    await loadSandbox(fixture)
+    clearSnapshots()
+    setDebug((d) => ({ ...d, sandbox: true, fixture: { kind, day: day.getTime() } }))
+    remount()
+  }
+  const exitSandbox = () => {
+    setSandbox(false)
+    clearSnapshots()
+    setDebug((d) => ({ ...d, sandbox: false, fixture: null }))
+    remount()
+  }
+  const wipe = async () => {
+    await wipeSandbox()
+    clearSnapshots()
+    setDebug((d) => ({ ...d, fixture: null }))
+    remount()
+  }
+  const exportEntries = async () => {
+    const data = await exportAll()
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: `redline-${inSandbox() ? 'sandbox' : 'export'}-${dayKey(Date.now())}.json` })
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const sandboxStats =
+    debug.sandbox && debug.fixture && result ? { kind: debug.fixture.kind, day: debug.fixture.day, ...fixtureStats(result, new Date(debug.fixture.day)) } : null
 
   return (
     <>
-      <main className={testing ? 'testing' : ''}>
-        <Header />
-        <Gauge {...scores} onLongPress={() => setTesting(true)} />
+      <main className={debug.open ? 'debugging' : ''}>
+        <Header now={engineNow} debug={debug} />
+        <Gauge
+          {...scores}
+          asleep={asleep}
+          intro={result ? intro : 0}
+          effects={result?.effects ?? []}
+          timers={debug.showTimers ? result?.timers ?? [] : []}
+          onLongPress={openDebug}
+          onEffects={() => setShowEffects(true)}
+        />
 
         <ul className="legend">
           <li><i className="swatch action" />Action Score</li>
@@ -62,13 +172,15 @@ export default function App() {
           <li><i className="swatch baseline" />Power baseline</li>
         </ul>
 
-        <dl className="columns">
-          <div><dt>Action Score</dt><dd>{scores.actionScore}</dd></div>
-          <div><dt>Avg Power</dt><dd>{scores.avgPower}</dd></div>
-          <div><dt>Potential</dt><dd className={potential > 100 ? 'red' : ''}>{potential === null ? '--' : `${potential}%`}</dd></div>
-        </dl>
+        <Columns scores={scores} potential={potential} intro={result ? intro : 0} />
 
-        <p className={`status${status.red ? ' red' : ''}`}>{status.text}</p>
+        {!status.red && checkDue ? (
+          <button type="button" className="status status-button" onClick={() => setChecking(true)}>
+            Mood check <span className="muted">· none in the last 24 hours</span>
+          </button>
+        ) : (
+          <p className={`status${status.red ? ' red' : ''}`}>{asleep ? 'Asleep' : status.text}</p>
+        )}
 
         {entries && <History entries={entries} onEdit={setEditing} onEnd={(e) => record(() => endEntry(e))} />}
       </main>
@@ -84,8 +196,19 @@ export default function App() {
             </div>
           )}
         </div>
-        {testing ? (
-          <TestPanel scores={scores} onChange={setScores} onReset={() => setScores(getScores())} onClose={() => setTesting(false)} />
+        {debug.open && result ? (
+          <DebugPanel
+            result={result}
+            engineNow={engineNow}
+            debug={debug}
+            setDebug={setDebug}
+            onLoadFixture={loadFixture}
+            onExitSandbox={exitSandbox}
+            onWipeSandbox={wipe}
+            onExport={exportEntries}
+            sandboxStats={sandboxStats}
+            onClose={() => setDebug((d) => ({ ...d, open: false }))}
+          />
         ) : (
           <button type="button" className="log-button" onClick={() => setLogging(true)}>+ Log action</button>
         )}
@@ -96,13 +219,45 @@ export default function App() {
           actions={actions}
           runningIds={runningIds}
           onClose={() => setLogging(false)}
+          onCheck={() => {
+            setLogging(false)
+            setChecking(true)
+          }}
           onLog={(action, size) => {
             setLogging(false)
             record(() => logAction(action, size))
           }}
         />
       )}
+      {checking && (
+        <MoodCheck
+          onClose={() => setChecking(false)}
+          onSave={(answers) => {
+            setChecking(false)
+            record(() => saveCheck(answers))
+          }}
+        />
+      )}
+      {showEffects && result && (
+        <EffectsSheet effects={result.effects} timers={debug.showTimers ? result.timers : []} onClose={() => setShowEffects(false)} />
+      )}
       {editing && <EditEntry entry={editing} onClose={() => setEditing(null)} />}
     </>
   )
 }
+
+function Columns({ scores, potential, intro }) {
+  const target = { actionScore: scores.actionScore, avgPower: scores.avgPower, potential: potential ?? 0 }
+  const v = useTweenColumns(target, intro)
+  const pct = Math.round(v.potential)
+  return (
+    <dl className="columns">
+      <div><dt>Action Score</dt><dd>{Math.round(v.actionScore)}</dd></div>
+      <div><dt>Avg Power</dt><dd>{Math.round(v.avgPower)}</dd></div>
+      <div><dt>Potential</dt><dd className={pct > 100 ? 'red' : ''}>{potential === null ? '--' : `${pct}%`}</dd></div>
+    </dl>
+  )
+}
+
+const ZERO = { actionScore: 0, avgPower: 0, potential: 0 }
+const useTweenColumns = (target, intro) => useTween(intro === 0 ? ZERO : target, 400, { restartKey: intro, from: ZERO, restartMs: 1100 })

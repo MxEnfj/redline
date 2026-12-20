@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { countUp, dayKey, dayLabel, duration, sizeLabel, time } from '../format'
 import { useNow } from '../hooks'
+import { FEELINGS, PART_1, PART_2, hasPart2, signed } from '../mood'
 
 const PAGE = 100
 
@@ -36,6 +37,32 @@ function Timers({ entries, onEdit, onEnd }) {
   )
 }
 
+function CheckRow({ entry, onEdit }) {
+  const [open, setOpen] = useState(false)
+  const a = entry.answers ?? {}
+  const questions = [...PART_1, ...(hasPart2(a) ? PART_2 : [])]
+  return (
+    <>
+      <button type="button" className="row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="row-emoji">{entry.emoji}</span>
+        <span><span className="row-name">{entry.name}</span> <span className="muted">· {time(entry.start)}</span></span>
+        <span className="chevron" aria-hidden="true">{open ? '−' : '+'}</span>
+      </button>
+      {open && (
+        <div className="answers">
+          <dl>
+            {questions.map((q) => (
+              <div key={q.id}><dt>{q.short}</dt><dd>{signed(a[q.id] ?? 0)}</dd></div>
+            ))}
+            <div><dt>Feeling</dt><dd>{FEELINGS.find(([id]) => id === a.emotion)?.[1] ?? '—'}</dd></div>
+          </dl>
+          <button type="button" className="btn" onClick={() => onEdit(entry)}>Edit</button>
+        </div>
+      )}
+    </>
+  )
+}
+
 /** `entries` comes newest first. */
 export default function History({ entries, onEdit, onEnd }) {
   const now = useNow(60000)
@@ -60,10 +87,12 @@ export default function History({ entries, onEdit, onEnd }) {
           <ul>
             {day.entries.map((e) => (
               <li key={e.id}>
+                {e.type === 'check' ? <CheckRow entry={e} onEdit={onEdit} /> : (
                 <button type="button" className="row" onClick={() => onEdit(e)}>
                   <span className="row-emoji">{e.emoji}</span>
                   <span><span className="row-name">{e.name}</span> <span className="muted">· {details(e)}</span></span>
                 </button>
+                )}
               </li>
             ))}
           </ul>
