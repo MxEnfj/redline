@@ -128,6 +128,9 @@ const fnv = (str, h = 2166136261) => {
 
 const SIZE_FULL = { average: [-5, 60], big: [-10, 120] }
 
+// The entry whose event is being applied, so every timer and effect knows what caused it.
+let causingEntry = null
+
 function newState(m, firstM) {
   return {
     m, sleeping: 0, napping: 0, working: 0, distracting: 0, customTimed: {},
@@ -143,6 +146,7 @@ const segValue = (seg, m) => (seg.fade ? Math.round(seg.value * (1 - (m - seg.fr
 const activeSeg = (t, m) => t.segs.find((seg) => seg.from <= m && m < seg.to)
 
 function setTimer(st, timer, { stack = false, max = Infinity } = {}) {
+  timer.entry ??= causingEntry
   if (!stack) st.timers = st.timers.filter((t) => t.group !== timer.group)
   st.timers.push(timer)
   if (stack) {
@@ -167,10 +171,10 @@ function clearEffect(st, kind, m) {
 function causeEffect(st, cause, m) {
   if (!cause?.effect) return
   const until = m + Math.max(1, Number(cause.duration) || 180)
-  if (cause.effect === 'hungry-high') st.hungry = { level: 'high', source: 'custom', until, at: m }
+  if (cause.effect === 'hungry-high') st.hungry = { level: 'high', source: 'custom', until, at: m, entry: causingEntry }
   else if (cause.effect === 'hungry-mild') {
-    if (st.hungry?.level !== 'high') st.hungry = { level: 'mild', source: 'custom', until, at: m }
-  } else st.emotions[cause.effect] = { value: -2, until, source: 'custom', at: m }
+    if (st.hungry?.level !== 'high') st.hungry = { level: 'mild', source: 'custom', until, at: m, entry: causingEntry }
+  } else st.emotions[cause.effect] = { value: -2, until, source: 'custom', at: m, entry: causingEntry }
 }
 
 function applyCustomInstant(st, ev, m) {
@@ -206,15 +210,16 @@ function applyCheck(st, a, m) {
   const sliders = [a.q1, a.q2, a.q3, a.q4, a.q5, a.q6 < 0 ? 0 : a.q6, a.q7]
   const pooled = sliders.reduce((sum, v) => sum + (Number(v) || 0), 0) + (a.emotion === 'happy' ? 2 : 0)
   if (pooled) setTimer(st, { group: 'mood', emoji: '🙂', name: 'Mood', segs: [{ from: m, to: m + 180, value: pooled }] })
-  if (a.q6 < 0) st.emotions.upset = { value: a.q6, until: m + 180, source: 'check', at: m }
-  if (['tired', 'sad', 'mad'].includes(a.emotion)) st.emotions[a.emotion] = { value: -2, until: m + 180, source: 'check', at: m }
+  if (a.q6 < 0) st.emotions.upset = { value: a.q6, until: m + 180, source: 'check', at: m, entry: causingEntry }
+  if (['tired', 'sad', 'mad'].includes(a.emotion)) st.emotions[a.emotion] = { value: -2, until: m + 180, source: 'check', at: m, entry: causingEntry }
   if (st.hungry?.level !== 'high') {
-    if (a.q9 === -1) st.hungry = { level: 'mild', source: 'check', until: m + 180, at: m }
-    if (a.q9 === -2) st.hungry = { level: 'high', source: 'check', until: m + 180, at: m }
+    if (a.q9 === -1) st.hungry = { level: 'mild', source: 'check', until: m + 180, at: m, entry: causingEntry }
+    if (a.q9 === -2) st.hungry = { level: 'high', source: 'check', until: m + 180, at: m, entry: causingEntry }
   }
 }
 
 function applyEvent(st, ev, m) {
+  causingEntry = ev.entry?.id ?? null
   const id = ev.entry?.actionId
   switch (ev.kind) {
     case 'sleepStart':
@@ -228,6 +233,7 @@ function applyEvent(st, ev, m) {
       if (--st.sleeping > 0) return
       const d = ev.z.e - ev.z.s
       st.stacks = stacksAfterSleep(st.stacks, d)
+      st.lastSleep = ev.z.id ?? null
       st.day = { wake: m, sleepMins: d, estimated: !!ev.z.estimated, peak: peakFor(d), sum: 0, n: 0, max: null, min: null, curve: [] }
       st.coffees = 0
       st.napRemoved = 0
@@ -236,9 +242,13 @@ function applyEvent(st, ev, m) {
     }
     case 'start':
       if (id === 'nap') st.napping++
-      else if (id === 'work') st.working++
-      else if (id === 'distraction') st.distracting++
-      else if (ev.action?.scoring?.enabled) st.customTimed[ev.entry.id] = { action: ev.action, s: m }
+      else if (id === 'work') {
+        st.working++
+        st.lastWork = ev.entry.id
+      } else if (id === 'distraction') {
+        st.distracting++
+        st.lastDistraction = ev.entry.id
+      } else if (ev.action?.scoring?.enabled) st.customTimed[ev.entry.id] = { action: ev.action, s: m }
       return
     case 'end': {
       const mins = m - ev.s
@@ -341,6 +351,17 @@ function tick(st, m) {
   st.fatigueSince = Math.round(st.F) ? st.fatigueSince ?? m : null
 }
 
+/** Where the run of segments with the same sign as `seg` ends: when the number flips sign or goes blank. */
+function signRunEnd(t, seg) {
+  const sign = Math.sign(seg.value)
+  let end = seg.to
+  for (const next of t.segs.slice(t.segs.indexOf(seg) + 1)) {
+    if (next.from !== end || Math.sign(next.value) !== sign) break
+    end = next.to
+  }
+  return end
+}
+
 function timerParts(st, m) {
   const parts = []
   let small = 0
@@ -349,7 +370,10 @@ function timerParts(st, m) {
     if (!seg) continue
     const value = segValue(seg, m)
     if (t.group === 'small') small += value
-    parts.push({ key: `${t.group}:${t.segs[0].from}`, group: t.group, emoji: t.emoji, name: seg.name ?? t.name, value, left: t.segs.at(-1).to - m, at: seg.from })
+    parts.push({
+      key: `${t.group}:${t.segs[0].from}`, group: t.group, emoji: t.emoji, name: seg.name ?? t.name, value,
+      left: t.segs.at(-1).to - m, at: seg.from, entry: t.entry, signLeft: signRunEnd(t, seg) - m,
+    })
   }
   if (small > 10) {
     // Small sets stack to +10 at most; trim the newest so the shown values still add up.
@@ -361,7 +385,7 @@ function timerParts(st, m) {
     }
   }
   for (const [entryId, { action, s }] of Object.entries(st.customTimed)) {
-    parts.push({ key: `custom-run:${entryId}`, group: `custom:${action.id}`, emoji: action.emoji, name: action.name, value: customTimedValue(action.scoring, s, m), left: null, running: true, at: s })
+    parts.push({ key: `custom-run:${entryId}`, group: `custom:${action.id}`, emoji: action.emoji, name: action.name, value: customTimedValue(action.scoring, s, m), left: null, running: true, at: s, entry: entryId })
   }
   return parts
 }
@@ -376,6 +400,7 @@ function effectParts(st, m) {
       left: st.hungry.until !== undefined ? st.hungry.until - m : null,
       state: st.hungry.until === undefined ? 'until eaten' : null,
       at: st.hungry.at,
+      entry: st.hungry.entry,
     })
   }
   const days = Math.floor((m - st.mentalRef) / 1440)
@@ -383,13 +408,19 @@ function effectParts(st, m) {
   const distracted = distractedValue(st.counter)
   if (distracted) {
     const left = st.distracting ? null : Math.ceil((st.counter - 29.999) / (st.sleeping || st.napping ? 2.25 : 0.75))
-    add('distracted', distracted, { left, state: st.distracting ? 'building' : null, counter: st.counter, at: st.distractedSince })
+    add('distracted', distracted, { left, state: st.distracting ? 'building' : null, counter: st.counter, at: st.distractedSince, entry: st.lastDistraction, running: st.distracting > 0 })
   }
   const F = Math.round(st.F)
-  if (F) add('workFatigue', F, { state: st.working ? 'working' : 'recovering', F: st.F, at: st.fatigueSince })
+  if (F) {
+    const rate = (20 / 60) * (st.sleeping || st.napping ? 2 : st.distracting ? 1 / 3 : 1)
+    add('workFatigue', F, {
+      state: st.working ? 'working' : 'recovering', F: st.F, at: st.fatigueSince, entry: st.lastWork,
+      running: st.working > 0, left: st.working ? null : Math.ceil((-st.F - 0.5) / rate),
+    })
+  }
   const debt = sleepDebtValue(st.stacks)
-  if (debt) add('sleepDebt', debt, { state: `${st.stacks} stacks`, at: st.day?.wake ?? m })
-  for (const k of EMOTIONS) if (st.emotions[k]) add(k, st.emotions[k].value, { left: st.emotions[k].until - m, at: st.emotions[k].at })
+  if (debt) add('sleepDebt', debt, { state: `${st.stacks} stacks`, at: st.day?.wake ?? m, entry: st.lastSleep, note: `${st.stacks} stacks` })
+  for (const k of EMOTIONS) if (st.emotions[k]) add(k, st.emotions[k].value, { left: st.emotions[k].until - m, at: st.emotions[k].at, entry: st.emotions[k].entry })
   return parts
 }
 
@@ -419,6 +450,28 @@ function powerAt(st, m, K) {
 }
 
 /**
+ * What each log entry is doing to Power right now: the summed number, how long it keeps that sign
+ * (`left`, minutes), whether its timer is still running, and a note (sleep debt stacks).
+ */
+function entryModifiers(timers, effects, items) {
+  const out = {}
+  for (const p of [...timers, ...effects]) {
+    if (!p.entry) continue
+    const o = (out[p.entry] ??= { value: 0, left: null, running: false, note: null })
+    o.value += p.value
+    const left = p.signLeft ?? p.left
+    if (left != null) o.left = Math.max(o.left ?? 0, left)
+    if (p.running) o.running = true
+    if (p.note) o.note = p.note
+  }
+  for (const x of items) {
+    if (x.entry.type === 'timed' && x.e === null) (out[x.entry.id] ??= { value: null, left: null, running: true, note: null }).running = true
+  }
+  for (const o of Object.values(out)) if (o.running) o.left = null
+  return out
+}
+
+/**
  * Runs the replay up to `now` (ms). `entries` are raw log entries, `actions` all actions (custom scoring).
  * Returns everything the app shows: live Power, averages, baseline, timers, effects, today's curve.
  */
@@ -436,7 +489,7 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
     .sort((a, b) => a.s - b.s || (a.entry.start < b.entry.start ? -1 : a.entry.start > b.entry.start ? 1 : a.entry.id < b.entry.id ? -1 : 1))
 
   // Sleeps, logged and estimated
-  const logged = items.filter((x) => x.entry.actionId === 'sleep').map((x) => ({ s: x.s, e: x.e }))
+  const logged = items.filter((x) => x.entry.actionId === 'sleep').map((x) => ({ s: x.s, e: x.e, id: x.entry.id }))
   const activity = items
     .filter((x) => x.entry.actionId !== 'sleep')
     .map((x) => ({ s: x.s, end: x.entry.type === 'timed' ? x.e ?? nowM + 1 : x.s }))
@@ -451,14 +504,15 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
   }
   for (const z of sleeps) {
     add(z.s, 4, { kind: 'sleepStart', z })
-    if (z.e !== null) add(z.e, 1, { kind: 'sleepEnd', z })
+    // Same-minute start and end: the start has to come first, or the timer never stops.
+    if (z.e !== null) add(z.e, z.e === z.s ? 5 : 1, { kind: 'sleepEnd', z })
   }
   for (const x of items) {
     if (x.entry.actionId === 'sleep') continue
     const action = actionMap.get(x.entry.actionId)
     if (x.entry.type === 'timed') {
       add(x.s, 3, { kind: 'start', entry: x.entry, action })
-      if (x.e !== null) add(x.e, 0, { kind: 'end', entry: x.entry, action, s: x.s })
+      if (x.e !== null) add(x.e, x.e === x.s ? 3.5 : 0, { kind: 'end', entry: x.entry, action, s: x.s })
     } else add(x.s, 2, { kind: 'instant', entry: x.entry, action })
   }
   for (const list of events.values()) list.sort((a, b) => a.order - b.order)
@@ -538,6 +592,7 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
     days: [...st.days, ...(st.day ? [{ ...st.day, avg: st.day.n ? st.day.sum / st.day.n : null, current: true }] : [])].map(
       ({ curve, sum, ...d }) => d,
     ),
+    byEntry: entryModifiers(timers, effects, items),
     state: { stacks: st.stacks, counter: st.counter, F: st.F, napRemoved: st.napRemoved },
   }
 }

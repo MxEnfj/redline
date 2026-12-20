@@ -3,6 +3,7 @@ import { createAction, deleteAction, updateAction } from '../db'
 import { sizesFor } from '../format'
 import { useLongPress } from '../hooks'
 import ActionForm from './ActionForm'
+import { TrashIcon } from './Icons'
 import Sheet from './Sheet'
 
 function Tile({ action, running, onTap, onEdit }) {
@@ -18,7 +19,11 @@ function Tile({ action, running, onTap, onEdit }) {
 
 export default function LogSheet({ actions, runningIds, onLog, onCheck, onClose }) {
   const [view, setView] = useState({ name: 'grid' })
-  const toGrid = () => setView({ name: 'grid' })
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const toGrid = () => {
+    setConfirmDelete(false)
+    setView({ name: 'grid' })
+  }
 
   if (view.name === 'size') {
     return (
@@ -35,9 +40,20 @@ export default function LogSheet({ actions, runningIds, onLog, onCheck, onClose 
   if (view.name === 'form') {
     const { action } = view
     return (
-      <Sheet key="log" title={action ? 'Edit action' : 'New action'} onClose={onClose}>
+      <Sheet
+        key="log"
+        title={action ? 'Edit action' : 'New action'}
+        onClose={onClose}
+        extra={action && (
+          <button type="button" className="round-btn" aria-label={`Delete ${action.name}`} onClick={() => setConfirmDelete(true)}>
+            <TrashIcon />
+          </button>
+        )}
+      >
         <ActionForm
           action={action}
+          confirmDelete={confirmDelete}
+          onKeep={() => setConfirmDelete(false)}
           onSave={async (values) => {
             await (action ? updateAction(action.id, values) : createAction(values))
             toGrid()

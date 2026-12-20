@@ -8,6 +8,14 @@ export const sizesFor = (actionId) =>
   (actionId === 'exercise' ? ['small', 'average', 'big'] : ['low', 'average', 'big']).map((id) => ({ id, label: SIZE_LABELS[id] }))
 export const sizeLabel = (id) => SIZE_LABELS[id] ?? ''
 
+/** "1h 40m", "40m" or "<1m", from minutes. */
+export function span(mins) {
+  if (mins < 1) return '<1m'
+  const h = Math.floor(mins / 60)
+  const m = Math.round(mins % 60)
+  return h ? `${h}h${m ? ` ${m}m` : ''}` : `${m}m`
+}
+
 /** "1:05 left", from minutes. */
 export const minutesLeft = (mins) => `${Math.floor(mins / 60)}:${String(Math.max(0, Math.round(mins % 60))).padStart(2, '0')} left`
 

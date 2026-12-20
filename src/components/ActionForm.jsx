@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { CAUSE_OPTIONS, CLEAR_OPTIONS } from '../engine'
 import { firstEmoji } from '../format'
-import DeleteButton from './DeleteButton'
 
 const QUICK_PICKS = ['💧', '🚶', '☀️', '🧘', '🍺', '🎮', '📚', '🚿']
 const TYPES = [
@@ -139,7 +138,7 @@ function ScoringFields({ type, scoring, set }) {
 }
 
 /** Creates an action, or edits a custom one (its type stays fixed). */
-export default function ActionForm({ action, onSave, onDelete }) {
+export default function ActionForm({ action, onSave, confirmDelete, onDelete, onKeep }) {
   const [name, setName] = useState(action?.name ?? '')
   const [emoji, setEmoji] = useState(action?.emoji ?? '')
   const [type, setType] = useState(action?.type ?? 'tap')
@@ -156,6 +155,15 @@ export default function ActionForm({ action, onSave, onDelete }) {
         if (ready) onSave({ name: name.trim(), emoji, type, scoring: cleanScoring(scoring) })
       }}
     >
+      {confirmDelete && (
+        <div className="confirm" role="alert">
+          <p>Delete {action.name}? It leaves the Log action grid. Its past entries stay in your log.</p>
+          <div className="buttons">
+            <button type="button" className="btn" onClick={onKeep}>Keep</button>
+            <button type="button" className="btn primary" onClick={onDelete}>Delete</button>
+          </div>
+        </div>
+      )}
       <label className="field">
         <span>Name</span>
         <input value={name} maxLength={24} autoComplete="off" enterKeyHint="done" onChange={(e) => setName(e.target.value)} />
@@ -199,7 +207,6 @@ export default function ActionForm({ action, onSave, onDelete }) {
       {scoring.enabled && <ScoringFields type={type} scoring={scoring} set={setScoring} />}
 
       <button type="submit" className="btn primary" disabled={!ready}>Save</button>
-      {action && <DeleteButton question={`Delete ${action.name}? Past entries stay in your log.`} onDelete={onDelete} />}
     </form>
   )
 }

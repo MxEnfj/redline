@@ -147,3 +147,38 @@ test('a custom action that clears Hungry restarts the hunger clock', () => {
   assert.equal(effect(r, 'hungry'), 0)
   assert.equal(timer(r, 'custom:snack'), 8)
 })
+
+test('each entry carries its live modifier', () => {
+  const d = log('distraction', 'timed', at(0, '10:00'), at(0, '12:00'))
+  const byAt = (time, entries = [night9(), d]) => run(entries, at(0, time)).byEntry[d.id] ?? {}
+  const live = log('distraction', 'timed', at(0, '10:00'))
+  const running = (time) => run([night9(), live], at(0, time)).byEntry[live.id]
+  assert.deepEqual(running('10:28'), { value: null, left: null, running: true, note: null })
+  assert.equal(running('10:29').value, -5)
+  assert.equal(running('11:00').value, -15)
+  assert.equal(running('11:45').value, -30)
+  assert.equal(running('11:45').running, true)
+  assert.equal(byAt('12:00').value, -25)
+  assert.equal(byAt('12:00').left, 100)
+  assert.equal(byAt('12:20').value, -20)
+  assert.equal(byAt('13:40').value, undefined)
+
+  const coffee = log('coffee', 'tap', at(0, '09:00'))
+  const c = (time) => run([night9(), coffee], at(0, time)).byEntry[coffee.id]
+  assert.deepEqual([c('09:00').value, c('09:00').left], [10, 180])
+  assert.deepEqual([c('12:00').value, c('12:00').left], [-5, 120])
+  assert.equal(c('14:00'), undefined)
+})
+
+test('a timer that starts and ends in the same minute stops', () => {
+  const work = log('work', 'timed', at(0, '10:00'), at(0, '10:00'))
+  const distraction = log('distraction', 'timed', at(0, '10:05'), at(0, '10:05'))
+  const journal = log('journaling', 'timed', at(0, '10:10'), at(0, '10:10'))
+  const r = run([night9(), work, distraction, journal], at(0, '12:00'))
+  assert.equal(r.state.F, 0)
+  assert.equal(r.state.counter, 0)
+  assert.equal(r.byEntry[work.id], undefined)
+  assert.equal(timer(r, 'journaled'), 5)
+  const nap = sleep(0, '13:00', 0, '13:00')
+  assert.equal(run([night9(), nap], at(0, '14:00')).asleep, false)
+})

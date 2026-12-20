@@ -3,10 +3,12 @@ import { deleteEntry, saveEntry } from '../db'
 import { sizesFor, checkTimes, fromInput, toInput } from '../format'
 import { hasPart2 } from '../mood'
 import DeleteButton from './DeleteButton'
+import ExplainSheet from './ExplainSheet'
 import { Part1, Part2 } from './MoodFields'
 import Sheet from './Sheet'
 
-export default function EditEntry({ entry, onClose }) {
+export default function EditEntry({ entry, action, onClose }) {
+  const [explaining, setExplaining] = useState(false)
   const [start, setStart] = useState(toInput(entry.start))
   const [end, setEnd] = useState(toInput(entry.end))
   const [size, setSize] = useState(entry.size)
@@ -29,7 +31,12 @@ export default function EditEntry({ entry, onClose }) {
   }
 
   return (
-    <Sheet title={`${entry.emoji} ${entry.name}`} onClose={onClose}>
+    <Sheet
+      title={`${entry.emoji} ${entry.name}`}
+      onClose={onClose}
+      extra={<button type="button" className="round-btn" aria-label="How this action is scored" onClick={() => setExplaining(true)}>?</button>}
+    >
+      {explaining && <ExplainSheet action={action} onClose={() => setExplaining(false)} />}
       <form className="form" noValidate onSubmit={save}>
         <label className="field">
           <span>Start</span>

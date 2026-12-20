@@ -182,7 +182,7 @@ function App({ debug, setDebug, remount }) {
           <p className={`status${status.red ? ' red' : ''}`}>{asleep ? 'Asleep' : status.text}</p>
         )}
 
-        {entries && <History entries={entries} onEdit={setEditing} onEnd={(e) => record(() => endEntry(e))} />}
+        {entries && <History entries={entries} mods={result?.byEntry} onEdit={setEditing} onEnd={(e) => record(() => endEntry(e))} />}
       </main>
 
       <div className="bottom">
@@ -241,7 +241,7 @@ function App({ debug, setDebug, remount }) {
       {showEffects && result && (
         <EffectsSheet effects={result.effects} timers={debug.showTimers ? result.timers : []} onClose={() => setShowEffects(false)} />
       )}
-      {editing && <EditEntry entry={editing} onClose={() => setEditing(null)} />}
+      {editing && <EditEntry entry={editing} action={allActions?.find((a) => a.id === editing.actionId)} onClose={() => setEditing(null)} />}
     </>
   )
 }

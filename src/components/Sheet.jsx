@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 
 /** Bottom sheet. A native dialog, so Escape and Android's back gesture close it. */
-export default function Sheet({ title, onClose, children }) {
+/** `extra`: buttons shown before the close button in the header. */
+export default function Sheet({ title, extra, onClose, children }) {
   const ref = useRef(null)
   const pressedBackdrop = useRef(false)
 
@@ -28,6 +29,7 @@ export default function Sheet({ title, onClose, children }) {
       <div className="sheet-body">
         <header className="sheet-head">
           <h2 tabIndex={-1} autoFocus>{title}</h2>
+          {extra && <span className="sheet-extra">{extra}</span>}
           <button type="button" className="sheet-close" aria-label="Close" onClick={onClose}>×</button>
         </header>
         {children}

@@ -1,9 +1,22 @@
 import { useState } from 'react'
-import { countUp, dayKey, dayLabel, duration, sizeLabel, time } from '../format'
+import { countUp, dayKey, dayLabel, duration, sizeLabel, span, time } from '../format'
 import { useNow } from '../hooks'
 import { FEELINGS, PART_1, PART_2, hasPart2, signed } from '../mood'
 
 const PAGE = 100
+
+/** What the entry is doing to Power now, and for how long. Blank once it's over. */
+function Modifier({ mod }) {
+  if (!mod) return null
+  const { value, left, running, note } = mod
+  const small = running ? 'running' : note ?? (left != null ? span(left) : '')
+  return (
+    <span className="mod">
+      <b className={value < 0 ? 'neg' : ''}>{value == null ? '' : value > 0 ? `+${value}` : value}</b>
+      {small && <small>{small}</small>}
+    </span>
+  )
+}
 
 function details(e) {
   if (e.type === 'timed') return `${time(e.start)} to ${time(e.end)} · ${duration(e.start, e.end)}`
@@ -11,7 +24,7 @@ function details(e) {
   return time(e.start)
 }
 
-function Timers({ entries, onEdit, onEnd }) {
+function Timers({ entries, mods, onEdit, onEnd }) {
   const now = useNow(1000)
   return (
     <ul className="timers">
@@ -23,7 +36,10 @@ function Timers({ entries, onEdit, onEnd }) {
               <span className="row-emoji">{e.emoji}</span>
               <span className="timer-text">
                 <span className="row-name">{e.name}</span>
-                <span className="muted">{day === 'Today' ? '' : `${day} `}{time(e.start)}</span>
+                <span className="muted">
+                  {day === 'Today' ? '' : `${day} `}{time(e.start)}
+                  {mods[e.id]?.value ? <b className={mods[e.id].value < 0 ? 'neg' : 'pos'}> · {mods[e.id].value > 0 ? '+' : ''}{mods[e.id].value}</b> : null}
+                </span>
               </span>
               <span className="timer-count">
                 {[...countUp(e.start, now)].map((c, i) => <i key={i} className={c === ':' ? 'colon' : ''}>{c}</i>)}
@@ -37,7 +53,7 @@ function Timers({ entries, onEdit, onEnd }) {
   )
 }
 
-function CheckRow({ entry, onEdit }) {
+function CheckRow({ entry, mod, onEdit }) {
   const [open, setOpen] = useState(false)
   const a = entry.answers ?? {}
   const questions = [...PART_1, ...(hasPart2(a) ? PART_2 : [])]
@@ -46,6 +62,7 @@ function CheckRow({ entry, onEdit }) {
       <button type="button" className="row" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="row-emoji">{entry.emoji}</span>
         <span><span className="row-name">{entry.name}</span> <span className="muted">· {time(entry.start)}</span></span>
+        <Modifier mod={mod} />
         <span className="chevron" aria-hidden="true">{open ? '−' : '+'}</span>
       </button>
       {open && (
@@ -64,7 +81,7 @@ function CheckRow({ entry, onEdit }) {
 }
 
 /** `entries` comes newest first. */
-export default function History({ entries, onEdit, onEnd }) {
+export default function History({ entries, mods = {}, onEdit, onEnd }) {
   const now = useNow(60000)
   const [limit, setLimit] = useState(PAGE)
   const running = entries.filter((e) => e.type === 'timed' && e.end === null)
@@ -79,7 +96,7 @@ export default function History({ entries, onEdit, onEnd }) {
 
   return (
     <section className="history" aria-label="History">
-      {running.length > 0 && <Timers entries={running} onEdit={onEdit} onEnd={onEnd} />}
+      {running.length > 0 && <Timers entries={running} mods={mods} onEdit={onEdit} onEnd={onEnd} />}
       {entries.length === 0 && <p className="empty">Nothing logged yet.</p>}
       {days.map((day) => (
         <div key={day.key}>
@@ -87,10 +104,11 @@ export default function History({ entries, onEdit, onEnd }) {
           <ul>
             {day.entries.map((e) => (
               <li key={e.id}>
-                {e.type === 'check' ? <CheckRow entry={e} onEdit={onEdit} /> : (
+                {e.type === 'check' ? <CheckRow entry={e} mod={mods[e.id]} onEdit={onEdit} /> : (
                 <button type="button" className="row" onClick={() => onEdit(e)}>
                   <span className="row-emoji">{e.emoji}</span>
                   <span><span className="row-name">{e.name}</span> <span className="muted">· {details(e)}</span></span>
+                  <Modifier mod={mods[e.id]} />
                 </button>
                 )}
               </li>

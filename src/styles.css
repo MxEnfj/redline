@@ -287,3 +287,28 @@ main.debugging { padding-bottom: 62vh; }
 .c-line { fill: none; stroke: var(--silver); stroke-width: 2; stroke-linejoin: round; }
 .c-cross { stroke: #4a4f58; stroke-width: 1; }
 .c-dot { fill: var(--white); stroke: var(--card); stroke-width: 2; }
+
+/* Live modifier on log rows */
+.mod { margin-left: auto; padding-left: 10px; display: flex; flex-direction: column; align-items: flex-end; align-self: center; line-height: 1.15; white-space: nowrap; }
+.mod b { font: 700 15px/1.2 var(--digits); color: var(--white); }
+.mod b.neg, .timer-text b.neg { color: #f0383d; }
+.mod small { font-size: 11px; color: var(--muted); }
+.timer-text b { font-family: var(--digits); font-weight: 700; }
+.timer-text b.pos { color: var(--white); }
+.row .chevron { align-self: center; }
+.mod + .chevron { margin-left: 10px; }
+
+/* Header buttons: ? and trash */
+.sheet-head h2 { flex: 1; }
+.sheet-extra { display: flex; gap: 8px; margin-left: 10px; }
+.round-btn { display: grid; place-items: center; width: 34px; height: 34px; border: 1.5px solid #4a4f58; border-radius: 50%; font-size: 16px; font-weight: 700; color: var(--silver); }
+.round-btn:active { background: #262930; }
+.sheet-head .sheet-close { margin-left: 2px; }
+
+/* Scoring explanation */
+.explain section + section { margin-top: 14px; }
+.explain h3 { margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--silver); }
+.explain ul { display: flex; flex-direction: column; gap: 6px; }
+.explain li { position: relative; padding-left: 14px; font-size: 14px; line-height: 1.45; }
+.explain li::before { content: ''; position: absolute; left: 2px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--red); }
+.explain > p { margin-top: 16px; }
