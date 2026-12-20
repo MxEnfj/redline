@@ -118,7 +118,7 @@ export default function DebugPanel({ result, engineNow, debug, setDebug, onLoadF
                 <tr><th>{sandboxStats.kind === 'right' ? 'Right' : 'Wrong'} day, {shortDate(sandboxStats.day)}</th><td /><td className="muted">expected</td></tr>
                 <tr><th>Average</th><td>{fmt(sandboxStats.avg)}</td><td className="muted">{EXPECTED[sandboxStats.kind].avg.join(' to ')}</td></tr>
                 <tr><th>Peak</th><td>{fmt(sandboxStats.peak)}</td><td className="muted">around {EXPECTED[sandboxStats.kind].peak}</td></tr>
-                <tr><th>Low</th><td>{fmt(sandboxStats.low)}</td><td className="muted">{sandboxStats.kind === 'right' ? 'around 60' : '0 late at night'}</td></tr>
+                <tr><th>Low</th><td>{fmt(sandboxStats.low)}</td><td className="muted">{sandboxStats.kind === 'right' ? `around ${EXPECTED.right.low}` : '0 late at night'}</td></tr>
               </tbody>
             </table>
           )}

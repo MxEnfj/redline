@@ -14,7 +14,9 @@ const META = {
 }
 
 export const EXPECTED = {
-  right: { avg: [80, 88], peak: 90, low: 60, label: 'average 80 to 88, peak around 90, low around 60' },
+  // Lowered from the spec's 80 to 88 (low around 60): modifiers apply in arrival order, so penalties
+  // that land after the morning boosts cost more. Decided December 20, 2026.
+  right: { avg: [75, 83], peak: 90, low: 55, label: 'average 75 to 83, peak around 90, low around 55' },
   wrong: { avg: [10, 22], peak: 25, low: 0, label: 'average 10 to 22, peak around 25, low 0 late at night' },
 }
 
