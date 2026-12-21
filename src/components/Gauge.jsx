@@ -24,7 +24,7 @@ const arc = (r, from, to) => {
 }
 
 const TICKS = Array.from({ length: 27 }, (_, i) => i * 5)
-const LABELS = Array.from({ length: 11 }, (_, i) => i * 10)
+const LABELS = Array.from({ length: MAX / 10 + 1 }, (_, i) => i * 10) // 0 to 130; past 100 is the red zone
 
 function Arc({ from, to, ...props }) {
   return to - from > 0.01 ? <path d={arc(R_ARC, from, to)} {...props} /> : null
@@ -134,7 +134,7 @@ export default function Gauge({ livePower, avgPower, baseline, actionScore, asle
       })}
       {LABELS.map((l) => {
         const [x, y] = point(R_LABEL, l)
-        return <text key={l} x={x} y={y} className="g-label">{l}</text>
+        return <text key={l} x={x} y={y} className={`g-label${l > 100 ? ' red' : ''}`}>{l}</text>
       })}
 
       {/* Action Score against today's average Power */}

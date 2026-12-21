@@ -62,7 +62,7 @@ main.debugging { padding-bottom: 62vh; }
 .top time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Gauge */
-.gauge { display: block; width: 100%; user-select: none; -webkit-user-select: none; }
+.gauge { display: block; width: 100%; overflow: visible; user-select: none; -webkit-user-select: none; }
 .gauge path, .gauge line { fill: none; }
 .gauge text { font-family: var(--digits); text-anchor: middle; }
 .g-scale { stroke: var(--line); stroke-width: 3; }
@@ -71,6 +71,7 @@ main.debugging { padding-bottom: 62vh; }
 .g-tick.major { stroke: var(--silver); stroke-width: 2.5; }
 .g-tick.red { stroke: var(--red); }
 .g-label { font-size: 12px; font-weight: 500; fill: var(--muted); dominant-baseline: central; }
+.g-label.red { fill: var(--red-text); opacity: .75; }
 .g-track, .g-action, .g-unused, .g-overwork { stroke-width: 13; }
 .g-track { stroke: var(--track); }
 .g-track-red { stroke: var(--red-tint); }
