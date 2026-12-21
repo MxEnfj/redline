@@ -23,7 +23,7 @@ const Num = ({ children }) => <b className="map-num">{children}</b>
 function Change({ d }) {
   if (d.kind === 'down') return <><Num>{signedNum(-d.drop)}</Num> by <Num>{clock(d.by)}</Num></>
   if (d.kind === 'up') return <>up to <Num>{d.to}</Num> by <Num>{clock(d.by)}</Num></>
-  return <>stays at <Num>~{d.average}</Num></>
+  return <>stays at <Num>{d.average}</Num></>
 }
 
 function Next({ w }) {
@@ -38,7 +38,7 @@ function Next({ w }) {
       </>
     )
   }
-  if (!w.warn || w.kind !== 'down') return <Line warn={w.warn}><Num>~{w.average}</Num> {span}</Line>
+  if (!w.warn || w.kind !== 'down') return <Line warn={w.warn}><Num>{w.average}</Num> {span}</Line>
   return <Line warn detail={w.recovery && recoveryText(w.recovery)}><Change d={w} /></Line>
 }
 
@@ -75,7 +75,7 @@ export default function PowerMap({ f, windowMins, sleepLabel, onClose }) {
             <h3>Tomorrow morning</h3>
             <ul className="map-card">
               <Line warn={f.morning.warn}>
-                <Num>~{f.morning.power}</Num> at <Num>{clock(f.morning.at)}</Num>
+                <Num>{f.morning.power}</Num> at <Num>{clock(f.morning.at)}</Num>
                 {f.morning.warn && <> (<Num>{signedNum(f.morning.gap)}</Num> vs baseline)</>}
               </Line>
             </ul>
