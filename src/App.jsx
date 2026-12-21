@@ -3,7 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, endEntry, exportAll, inSandbox, loadSandbox, logAction, saveCheck, setSandbox, wipeSandbox } from './db'
 import { DEFAULT_K, clearSnapshots, runEngine } from './engine'
 import { buildFixture, fixtureStats } from './fixtures'
-import { dayKey, shortDate, time } from './format'
+import { FORECAST, forecast } from './forecast'
+import { dayKey, minuteLabel, shortDate, time } from './format'
 import { useNow, useTween } from './hooks'
 import { derive } from './scores'
 import DebugPanel from './components/DebugPanel'
@@ -13,6 +14,8 @@ import Gauge from './components/Gauge'
 import History from './components/History'
 import LogSheet from './components/LogSheet'
 import MoodCheck from './components/MoodCheck'
+import PowerMap from './components/PowerMap'
+import PowerMapButton from './components/PowerMapButton'
 
 const DEBUG_START = {
   open: false,
@@ -22,6 +25,8 @@ const DEBUG_START = {
   showTimers: false,
   sandbox: false,
   fixture: null,
+  forecast: FORECAST,
+  force: [null, null, null],
 }
 const DAY = 24 * 3600 * 1000
 
@@ -70,6 +75,7 @@ function App({ debug, setDebug, remount }) {
   const [checking, setChecking] = useState(false)
   const [editing, setEditing] = useState(null)
   const [showEffects, setShowEffects] = useState(false)
+  const [showMap, setShowMap] = useState(false)
   const [toast, setToast] = useState(null)
   const intro = useIntro()
 
@@ -110,6 +116,10 @@ function App({ debug, setDebug, remount }) {
   const o = debug.overrides
   const scores = Object.fromEntries(Object.entries(engine).map(([k, v]) => [k, o[k].on ? o[k].value : v]))
   const { potential, status } = derive(scores)
+  const cast = useMemo(
+    () => result && forecast({ result, baseline: scores.baseline, K: debug.K, config: debug.forecast, force: debug.force }),
+    [result, scores.baseline, debug.K, debug.forecast, debug.force],
+  )
   const asleep = !!result?.asleep && !o.livePower.on
   const runningIds = new Set(entries?.filter((e) => e.type === 'timed' && e.end === null).map((e) => e.actionId))
   const checkDue = entries && !entries.some((e) => e.type === 'check' && Date.now() - Date.parse(e.start) < DAY)
@@ -160,16 +170,19 @@ function App({ debug, setDebug, remount }) {
     <>
       <main className={debug.open ? 'debugging' : ''}>
         <Header now={engineNow} debug={debug} />
-        <Gauge
-          {...scores}
-          asleep={asleep}
-          recovery={recovery}
-          intro={result ? intro : 0}
-          effects={result?.effects ?? []}
-          timers={debug.showTimers ? result?.timers ?? [] : []}
-          onLongPress={openDebug}
-          onEffects={() => setShowEffects(true)}
-        />
+        <div className="gauge-area">
+          <Gauge
+            {...scores}
+            asleep={asleep}
+            recovery={recovery}
+            intro={result ? intro : 0}
+            effects={result?.effects ?? []}
+            timers={debug.showTimers ? result?.timers ?? [] : []}
+            onLongPress={openDebug}
+            onEffects={() => setShowEffects(true)}
+          />
+          <PowerMapButton marks={cast?.marks ?? 0} onOpen={() => cast && setShowMap(true)} />
+        </div>
 
         <ul className="legend">
           <li><i className="swatch action" />Action Score</li>
@@ -205,6 +218,7 @@ function App({ debug, setDebug, remount }) {
         {debug.open && result ? (
           <DebugPanel
             result={result}
+            cast={cast}
             engineNow={engineNow}
             debug={debug}
             setDebug={setDebug}
@@ -246,6 +260,9 @@ function App({ debug, setDebug, remount }) {
       )}
       {showEffects && result && (
         <EffectsSheet effects={result.effects} timers={debug.showTimers ? result.timers : []} onClose={() => setShowEffects(false)} />
+      )}
+      {showMap && cast && (
+        <PowerMap f={cast} windowMins={debug.forecast.windowMins} sleepLabel={minuteLabel(debug.forecast.sleepTime)} onClose={() => setShowMap(false)} />
       )}
       {editing && <EditEntry entry={editing} action={allActions?.find((a) => a.id === editing.actionId)} onClose={() => setEditing(null)} />}
     </>

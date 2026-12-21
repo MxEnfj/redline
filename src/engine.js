@@ -5,6 +5,18 @@
 export const MINUTE = 60000
 export const DEFAULT_K = 40
 
+/**
+ * The numbers behind the default actions. The engine, the log sheet tiles and the "?" pop-up all read
+ * these, so changing one here changes it everywhere.
+ */
+export const SCORING = {
+  coffee: { first: 10, later: 5, mins: 180, crash: -5, crashMins: 120 },
+  nap: { step: 5, every: 10, max: 15, mins: 240 },
+  journaling: { boost: 5, mins: 1440 },
+  work: { perHour: -5, freshMins: 180, latePerHour: -10, recoverPerHour: 20 },
+  distraction: { step: -5, every: 15, startsAt: 30, max: 30, cap: 105 },
+}
+
 // ---------- Pure rules ----------
 
 const PEAKS = [[540, 85], [510, 75], [480, 65], [450, 55], [420, 50], [390, 45], [360, 40]]
@@ -34,7 +46,10 @@ export const stacksAfterSleep = (stacks, d) =>
   clampStacks(d < 480 ? stacks + Math.floor((480 - d) / 30) : stacks - Math.floor((d - 480) / 30))
 const clampStacks = (s) => Math.min(20, Math.max(0, s))
 export const sleepDebtValue = (stacks) => -Math.min(35, 4 * Math.floor(stacks / 2))
-export const distractedValue = (counter) => (counter < 30 ? 0 : -Math.min(30, 5 * Math.floor((counter - 15) / 15)))
+export const distractedValue = (counter) => {
+  const { step, every, startsAt, max } = SCORING.distraction
+  return counter < startsAt ? 0 : Math.max(-max, step * (Math.floor((counter - startsAt) / every) + 1))
+}
 
 // ---------- Names shown in the app ----------
 
@@ -223,10 +238,13 @@ function applyEvent(st, ev, m) {
   const id = ev.entry?.actionId
   switch (ev.kind) {
     case 'sleepStart':
-      if (st.sleeping++ === 0 && st.day) {
-        const { curve, sum, n, ...day } = st.day
-        st.days.push({ ...day, avg: n ? sum / n : null, n })
-        st.day = null
+      if (st.sleeping++ === 0) {
+        st.sleepingSince = m
+        if (st.day) {
+          const { curve, sum, n, ...day } = st.day
+          st.days.push({ ...day, avg: n ? sum / n : null, n })
+          st.day = null
+        }
       }
       return
     case 'sleepEnd': {
@@ -254,8 +272,9 @@ function applyEvent(st, ev, m) {
       const mins = m - ev.s
       if (id === 'nap') {
         st.napping--
-        const boost = Math.min(15, 5 * Math.floor(mins / 10))
-        if (boost) setTimer(st, { group: 'napped', emoji: '💤', name: 'Napped', segs: [{ from: m, to: m + 240, value: boost }] })
+        const { step, every, max, mins: lasts } = SCORING.nap
+        const boost = Math.min(max, step * Math.floor(mins / every))
+        if (boost) setTimer(st, { group: 'napped', emoji: '💤', name: 'Napped', segs: [{ from: m, to: m + lasts, value: boost }] })
         const removed = Math.min(Math.floor(mins / 20), 2 - st.napRemoved)
         if (removed > 0) {
           st.stacks = clampStacks(st.stacks - removed)
@@ -265,7 +284,7 @@ function applyEvent(st, ev, m) {
       } else if (id === 'work') st.working--
       else if (id === 'distraction') st.distracting--
       else if (id === 'journaling') {
-        setTimer(st, { group: 'journaled', emoji: '📓', name: 'Journaled', segs: [{ from: m, to: m + 1440, value: 5 }] })
+        setTimer(st, { group: 'journaled', emoji: '📓', name: 'Journaled', segs: [{ from: m, to: m + SCORING.journaling.mins, value: SCORING.journaling.boost }] })
         st.mentalRef = m
         for (const k of ['upset', 'mad', 'sad']) delete st.emotions[k]
       } else if (st.customTimed[ev.entry.id]) {
@@ -288,10 +307,11 @@ function applyEvent(st, ev, m) {
     case 'instant': {
       const { entry } = ev
       if (id === 'coffee') {
-        const value = ++st.coffees === 1 ? 10 : 5
+        const c = SCORING.coffee
+        const value = ++st.coffees === 1 ? c.first : c.later
         setTimer(st, {
           group: 'coffee', emoji: '☕', name: 'Caffeinated',
-          segs: [{ from: m, to: m + 180, value }, { from: m + 180, to: m + 300, value: -5, name: 'Crash' }],
+          segs: [{ from: m, to: m + c.mins, value }, { from: m + c.mins, to: m + c.mins + c.crashMins, value: c.crash, name: 'Crash' }],
         })
       } else if (id === 'meal') {
         st.hungerClock = m
@@ -336,14 +356,14 @@ function tick(st, m) {
   }
 
   const resting = st.sleeping > 0 || st.napping > 0
-  if (st.distracting > 0) st.counter = Math.min(105, st.counter + 1)
+  if (st.distracting > 0) st.counter = Math.min(SCORING.distraction.cap, st.counter + 1)
   else st.counter = Math.max(0, st.counter - (resting ? 2.25 : 0.75))
 
   if (st.working > 0) {
     st.workMins++
-    st.F -= st.workMins <= 180 ? 5 / 60 : 10 / 60
+    st.F += (st.workMins <= SCORING.work.freshMins ? SCORING.work.perHour : SCORING.work.latePerHour) / 60
   } else {
-    const rate = (20 / 60) * (resting ? 2 : st.distracting > 0 ? 1 / 3 : 1)
+    const rate = (SCORING.work.recoverPerHour / 60) * (resting ? 2 : st.distracting > 0 ? 1 / 3 : 1)
     st.F = Math.min(0, st.F + rate)
     if (st.F === 0) st.workMins = 0
   }
@@ -407,12 +427,12 @@ function effectParts(st, m) {
   if (days > 0) add('mental', -Math.min(15, days), { state: `day ${days}`, at: st.mentalRef + 1440 })
   const distracted = distractedValue(st.counter)
   if (distracted) {
-    const left = st.distracting ? null : Math.ceil((st.counter - 29.999) / (st.sleeping || st.napping ? 2.25 : 0.75))
+    const left = st.distracting ? null : Math.ceil((st.counter - SCORING.distraction.startsAt + 0.001) / (st.sleeping || st.napping ? 2.25 : 0.75))
     add('distracted', distracted, { left, state: st.distracting ? 'building' : null, counter: st.counter, at: st.distractedSince, entry: st.lastDistraction, running: st.distracting > 0 })
   }
   const F = Math.round(st.F)
   if (F) {
-    const rate = (20 / 60) * (st.sleeping || st.napping ? 2 : st.distracting ? 1 / 3 : 1)
+    const rate = (SCORING.work.recoverPerHour / 60) * (st.sleeping || st.napping ? 2 : st.distracting ? 1 / 3 : 1)
     add('workFatigue', F, {
       state: st.working ? 'working' : 'recovering', F: st.F, at: st.fatigueSince, entry: st.lastWork,
       running: st.working > 0, left: st.working ? null : Math.ceil((-st.F - 0.5) / rate),
@@ -469,6 +489,28 @@ function entryModifiers(timers, effects, items) {
   }
   for (const o of Object.values(out)) if (o.running) o.left = null
   return out
+}
+
+/** One minute of the replay. Returns the scored Power, or null while asleep. */
+function step(st, m, list, K) {
+  if (list) for (const ev of list) applyEvent(st, ev, m)
+  tick(st, m)
+  return !st.sleeping && st.day ? powerAt(st, m, K) : null
+}
+
+/**
+ * Carries a finished replay forward through minute `until`, without touching it. `events` maps a minute
+ * to what happens then; with none, nothing new is logged. Returns the Power per minute and the new state.
+ */
+export function simulate(from, { until, events = {}, K = DEFAULT_K }) {
+  const st = structuredClone(from)
+  const curve = []
+  for (let m = st.m; m <= until; m++) {
+    const at = step(st, m, events[m], K)
+    if (at) curve.push([m, at.power])
+  }
+  st.m = Math.max(st.m, until + 1)
+  return { state: st, curve }
 }
 
 /**
@@ -550,11 +592,10 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
         snapshots.set(keyAt(m), structuredClone(st))
         if (snapshots.size > SNAPSHOT_LIMIT) snapshots.delete(snapshots.keys().next().value)
       }
-      for (const ev of list) applyEvent(st, ev, m)
     }
-    tick(st, m)
-    if (!st.sleeping && st.day) {
-      last = powerAt(st, m, K)
+    const scored = step(st, m, list, K)
+    if (scored) {
+      last = scored
       const d = st.day
       d.sum += last.power
       d.n++
@@ -593,6 +634,10 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
       ({ curve, sum, ...d }) => d,
     ),
     byEntry: entryModifiers(timers, effects, items),
+    // Where the forecast picks up: the state after this minute, and the timers still open.
+    nowM,
+    resume: { ...st, days: [], day: st.day && { ...st.day, curve: [] } },
+    running: items.filter((x) => x.entry.type === 'timed' && x.e === null).map((x) => ({ entry: x.entry, action: actionMap.get(x.entry.actionId), s: x.s })),
     state: { stacks: st.stacks, counter: st.counter, F: st.F, napRemoved: st.napRemoved },
   }
 }

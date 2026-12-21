@@ -1,9 +1,11 @@
 // How each action is scored, in plain words, for the "?" pop-up.
-import { CAUSE_OPTIONS, CLEAR_OPTIONS } from './engine'
-import { span } from './format'
+import { CAUSE_OPTIONS, CLEAR_OPTIONS, SCORING } from './engine'
+import { signedNum, span } from './format'
 
 const signed = (v) => (v > 0 ? `+${v}` : `${v}`)
 const forMins = (m) => (m ? `for ${span(m)}` : 'for no time')
+
+const { coffee, nap, journaling, work, distraction } = SCORING
 
 const DEFAULTS = {
   sleep: [
@@ -17,7 +19,7 @@ const DEFAULTS = {
   ],
   nap: [
     ['When it ends', [
-      'Napped: +5 per full 10 min, at most +15, for 4h. A new nap replaces it.',
+      `Napped: ${signedNum(nap.step)} per full ${nap.every} min, at most ${signedNum(nap.max)}, for ${span(nap.mins)}. A new nap replaces it.`,
       'Removes a sleep debt stack per full 20 min, at most 2 a day from naps.',
       'Clears Upset, Mad, Sad and Tired.',
     ]],
@@ -25,18 +27,18 @@ const DEFAULTS = {
   ],
   work: [
     ['Work fatigue', [
-      '−5 per hour for the first 3h, then −10 per hour.',
-      'Recovers +20 per hour once you stop: 2x faster during a nap or sleep, 3x slower during a distraction.',
+      `${signedNum(work.perHour)} per hour for the first ${span(work.freshMins)}, then ${signedNum(work.latePerHour)} per hour.`,
+      `Recovers ${signedNum(work.recoverPerHour)} per hour once you stop: 2x faster during a nap or sleep, 3x slower during a distraction.`,
     ]],
   ],
   journaling: [
-    ['When it ends (any length)', ['Clears Mental load, Upset, Mad and Sad.', 'Journaled: +5 for 24h.']],
+    ['When it ends (any length)', ['Clears Mental load, Upset, Mad and Sad.', `Journaled: ${signedNum(journaling.boost)} for ${span(journaling.mins)}.`]],
     ['Mental load', ['Every full day without journaling costs −1, at most −15.']],
   ],
   distraction: [
     ['Distracted', [
-      'Builds 1 point per minute, up to 105.',
-      'Nothing for about the first 30 min, then −5 at 30 and another −5 every 15 min, at most −30.',
+      `Builds 1 point per minute, up to ${distraction.cap}.`,
+      `Nothing for about the first ${distraction.startsAt} min, then ${signedNum(distraction.step)} at ${distraction.startsAt} and another ${signedNum(distraction.step)} every ${distraction.every} min, at most −${distraction.max}.`,
       'Once it ends, it fades: −5 less every 20 min. 3x faster during a nap or sleep.',
     ]],
     ['Also', ['Slows Work fatigue recovery 3x while it runs.']],
@@ -57,8 +59,8 @@ const DEFAULTS = {
   ],
   coffee: [
     ['Caffeinated', [
-      'First coffee of the day: +10 for 3h. Later ones: +5 for 3h.',
-      'Then a crash: −5 for 2h.',
+      `First coffee of the day: ${signedNum(coffee.first)} for ${span(coffee.mins)}. Later ones: ${signedNum(coffee.later)} for ${span(coffee.mins)}.`,
+      `Then a crash: ${signedNum(coffee.crash)} for ${span(coffee.crashMins)}.`,
       'A new coffee replaces the one before, crash included.',
     ]],
   ],

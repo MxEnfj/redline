@@ -2,16 +2,19 @@ import { useState } from 'react'
 import { createAction, deleteAction, updateAction } from '../db'
 import { sizesFor } from '../format'
 import { useLongPress } from '../hooks'
+import { tileRate } from '../rates'
 import ActionForm from './ActionForm'
 import { TrashIcon } from './Icons'
 import Sheet from './Sheet'
 
 function Tile({ action, running, onTap, onEdit }) {
+  const rate = tileRate(action)
   const press = useLongPress(action.isDefault ? null : onEdit, { onTap })
   return (
     <button type="button" className="tile" {...press}>
       <span className="tile-emoji">{action.emoji}</span>
       <span className="tile-name">{action.name}</span>
+      {rate && <span className={`tile-rate ${rate.tone}`}>{rate.text}</span>}
       {running && <span className="dot" role="img" aria-label="running" />}
     </button>
   )

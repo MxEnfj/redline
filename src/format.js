@@ -24,6 +24,15 @@ export function time(iso) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** "14:30", from an absolute minute. */
+export const clock = (m) => time(m * 60000)
+
+/** "02:00", from minutes after midnight. */
+export const minuteLabel = (mins) => `${pad(Math.floor(mins / 60))}:${pad(mins % 60)}`
+
+/** "+5" or "−5", with a real minus sign. */
+export const signedNum = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : '0')
+
 export function shortDate(value) {
   const d = new Date(value)
   return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { EXPECTED } from '../fixtures'
-import { minutesLeft, shortDate, time, toInput } from '../format'
+import { FORECAST } from '../forecast'
+import { clock, minuteLabel, minutesLeft, shortDate, time, toInput } from '../format'
 import Curve from './Curve'
 
 const SLIDERS = [
@@ -10,6 +11,13 @@ const SLIDERS = [
   ['actionScore', 'Action Score', 200],
 ]
 const JUMPS = [['−1d', -1440], ['−1h', -60], ['−15m', -15], ['+15m', 15], ['+1h', 60], ['+1d', 1440]]
+const HOURS = [14, 23, 26] // 26 is 02:00 the next night
+const CONDITIONS = ['Next hour', 'Next 2h', 'Tomorrow']
+const FORCE = [['Auto', null], ['On', true], ['Off', false]]
+const LIMITS = [
+  ['hourDrop', '! next hour', 50], ['windowDrop', '! next 2h', 80], ['windowMins', 'Window min', 360],
+  ['morningGap', '! tomorrow', 80], ['recoverWithin', 'Recovered', 50],
+]
 const fmt = (v) => (v == null ? '--' : Math.round(v * 10) / 10)
 const signed = (v) => (v > 0 ? `+${fmt(v)}` : `${fmt(v)}`)
 
@@ -43,11 +51,73 @@ function Breakdown({ result }) {
   )
 }
 
-export default function DebugPanel({ result, engineNow, debug, setDebug, onLoadFixture, onExitSandbox, onWipeSandbox, onExport, sandboxStats, onClose }) {
+function Forecast({ cast, debug, set, setDebug, travelTo }) {
+  const [raw, setRaw] = useState(false)
+  const c = debug.forecast
+  const change = (changes) => set({ forecast: { ...c, ...changes } })
+  const jump = (h) => {
+    const d = new Date()
+    travelTo(new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).getTime())
+  }
+  return (
+    <>
+      <p className="small muted">Jump to an hour (moves the engine's now, like Time travel).</p>
+      <div className="dbg-buttons">
+        {HOURS.map((h) => <button type="button" key={h} className="btn small" onClick={() => jump(h)}>{minuteLabel((h % 24) * 60)}</button>)}
+        <button type="button" className="btn small" disabled={debug.travel === 0} onClick={() => set({ travel: 0 })}>Live</button>
+      </div>
+      {CONDITIONS.map((label, i) => (
+        <div className="dbg-force" key={label}>
+          <span>! {label}</span>
+          <span className="dbg-buttons" role="group" aria-label={`Force ${label}`}>
+            {FORCE.map(([name, value]) => (
+              <button type="button" key={name} className="btn small" aria-pressed={debug.force[i] === value} onClick={() => setDebug((d) => ({ ...d, force: d.force.map((f, j) => (j === i ? value : f)) }))}>{name}</button>
+            ))}
+          </span>
+          <output>{cast.conditions[i] ? '!' : '✓'}</output>
+        </div>
+      ))}
+      <label className="dbg-force">
+        <span>Sleep time</span>
+        <input type="time" value={minuteLabel(c.sleepTime)} onChange={(e) => {
+          const [h, m] = e.target.value.split(':').map(Number)
+          if (Number.isFinite(h) && Number.isFinite(m)) change({ sleepTime: h * 60 + m })
+        }} />
+      </label>
+      {LIMITS.map(([key, label, max]) => (
+        <label className="dbg-slider" key={key}>
+          <span />
+          <span>{label}</span>
+          <input type="range" min={key === 'windowMins' ? 30 : 0} step={key === 'windowMins' ? 30 : 1} max={max} value={c[key]} onChange={(e) => change({ [key]: Number(e.target.value) })} />
+          <output>{c[key]}</output>
+        </label>
+      ))}
+      <div className="dbg-buttons">
+        <button type="button" className="btn small" onClick={() => set({ forecast: FORECAST, force: [null, null, null] })}>Reset forecast settings</button>
+      </div>
+      <label className="toggle">
+        <span>Raw forecast<i className="muted">Every minute until sleep time.</i></span>
+        <input type="checkbox" role="switch" checked={raw} onChange={(e) => setRaw(e.target.checked)} />
+      </label>
+      {raw && (cast.curve.length ? (
+        <div className="dbg-raw">
+          <table className="dbg-table">
+            <thead><tr><th>Minute</th><th>Power</th></tr></thead>
+            <tbody>{cast.curve.map(([m, p]) => <tr key={m}><td>{clock(m)}</td><td>{p}</td></tr>)}</tbody>
+          </table>
+        </div>
+      ) : <p className="small muted">Asleep: nothing to show.</p>)}
+    </>
+  )
+}
+
+export default function DebugPanel({ result, cast, engineNow, debug, setDebug, onLoadFixture, onExitSandbox, onWipeSandbox, onExport, sandboxStats, onClose }) {
   const [pick, setPick] = useState('')
   const set = (changes) => setDebug((d) => ({ ...d, ...changes }))
   const setOverride = (key, changes) => set({ overrides: { ...debug.overrides, [key]: { ...debug.overrides[key], ...changes } } })
   const offset = debug.travel
+  // Measured from the minute on screen, so the picked time is exactly what shows.
+  const travelTo = (ms) => set({ travel: ms - (engineNow - offset) })
 
   return (
     <section className="debug" aria-label="Debug menu">
@@ -88,10 +158,14 @@ export default function DebugPanel({ result, engineNow, debug, setDebug, onLoadF
           </div>
           <div className="dbg-buttons">
             <input type="datetime-local" value={pick} aria-label="Pick a time" onChange={(e) => setPick(e.target.value)} />
-            <button type="button" className="btn small" disabled={!pick} onClick={() => set({ travel: new Date(pick).getTime() - Date.now() })}>Go</button>
+            <button type="button" className="btn small" disabled={!pick} onClick={() => travelTo(new Date(pick).getTime())}>Go</button>
             <button type="button" className="btn small" disabled={offset === 0} onClick={() => set({ travel: 0 })}>Live</button>
           </div>
           <p className="small muted">Engine time: {shortDate(engineNow)} {time(new Date(engineNow).toISOString())}{offset ? ` (${offset > 0 ? '+' : '−'}${minutesLeft(Math.abs(Math.round(offset / 60000))).replace(' left', '')})` : ' (live)'}</p>
+        </Section>
+
+        <Section title="Forecast">
+          <Forecast cast={cast} debug={debug} set={set} setDebug={setDebug} travelTo={travelTo} />
         </Section>
 
         <Section title="Today's curve">
