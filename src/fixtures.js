@@ -1,7 +1,7 @@
 // The two scenario days from spec 2, section 11.2, built as raw log entries.
 // The scenario day is two days before `today`, so it is complete by the time you look at it.
 
-const META = {
+export const META = {
   sleep: ['😴', 'Sleep', 'timed'],
   nap: ['💤', 'Nap', 'timed'],
   work: ['💻', 'Work', 'timed'],

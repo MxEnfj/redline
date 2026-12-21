@@ -136,10 +136,18 @@ function estimateNights(logged, activity, firstM, nowM) {
 const snapshots = new Map()
 const SNAPSHOT_LIMIT = 60
 export const clearSnapshots = () => snapshots.clear()
+/** Finished days never change, so copies share them. */
+const copyState = ({ days, ...st }) => ({ ...structuredClone(st), days: [...days] })
 
 const fnv = (str, h = 2166136261) => {
   for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619)
   return h >>> 0
+}
+
+/** The average of the last 28 full days, or 50 until there are 7. */
+function baselineOf(days) {
+  const last = days.slice(-28)
+  return last.length >= 7 ? last.reduce((s, d) => s + d.avg, 0) / last.length : 50
 }
 
 // ---------- The replay ----------
@@ -245,7 +253,8 @@ function applyEvent(st, ev, m) {
         st.sleepingSince = m
         if (st.day) {
           const { curve, sum, n, ...day } = st.day
-          st.days.push({ ...day, avg: n ? sum / n : null, n })
+          if (n) day.trace.push([m, st.lastPower, sum / n])
+          st.days.push({ ...day, avg: n ? sum / n : null, n, end: m })
           st.day = null
         }
       }
@@ -255,7 +264,7 @@ function applyEvent(st, ev, m) {
       const d = ev.z.e - ev.z.s
       st.stacks = stacksAfterSleep(st.stacks, d)
       st.lastSleep = ev.z.id ?? null
-      st.day = { wake: m, sleepMins: d, estimated: !!ev.z.estimated, peak: peakFor(d), sum: 0, n: 0, max: null, min: null, curve: [] }
+      st.day = { wake: m, sleepMins: d, estimated: !!ev.z.estimated, peak: peakFor(d), sum: 0, n: 0, max: null, min: null, curve: [], trace: [] }
       st.coffees = 0
       st.napRemoved = 0
       st.hungerClock = m
@@ -591,7 +600,7 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
   let st = null
   for (let i = sleepStarts.length - 1; i >= 0 && !st; i--) {
     const hit = snapshots.get(keyAt(sleepStarts[i]))
-    if (hit) st = structuredClone(hit)
+    if (hit) st = copyState(hit)
   }
   st ??= newState(sleeps[0]?.s ?? nowM, firstM)
 
@@ -601,7 +610,7 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
     if (list) {
       if (list.some((ev) => ev.kind === 'sleepStart') && m < nowM) {
         st.m = m
-        snapshots.set(keyAt(m), structuredClone(st))
+        snapshots.set(keyAt(m), copyState(st))
         if (snapshots.size > SNAPSHOT_LIMIT) snapshots.delete(snapshots.keys().next().value)
       }
     }
@@ -614,6 +623,8 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
       d.max = Math.max(d.max ?? 0, last.power)
       d.min = Math.min(d.min ?? 100, last.power)
       d.curve.push([m, Math.round(last.power)])
+      // For the history charts: Power and the running average, every 5 minutes.
+      if (m % 5 === 0 || d.n === 1 || m === nowM) d.trace.push([m, last.power, d.sum / d.n])
       st.lastPower = last.power
     }
   }
@@ -623,6 +634,14 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
   const completed = st.days.filter((d) => !d.estimated && d.avg !== null)
   const lastDay = st.days.at(-1)
   const baselineDays = completed.slice(-28)
+  // Each day's baseline as it stood that day: the 28 full days before it.
+  const days = [...st.days, ...(st.day ? [{ ...st.day, avg: st.day.n ? st.day.sum / st.day.n : null, current: true }] : [])]
+  const before = []
+  const baselines = days.map((d) => {
+    const value = baselineOf(before)
+    if (!d.current && !d.estimated && d.avg !== null) before.push(d)
+    return value
+  })
   const now_ = asleep ? null : last
   const timers = now_?.timers ?? timerParts(st, nowM)
   const effects = now_?.effects ?? effectParts(st, nowM)
@@ -631,7 +650,7 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
     asleep,
     livePower: st.lastPower === null ? null : Math.round(st.lastPower),
     avgPower: asleep ? (lastDay?.avg ?? null) : st.day.n ? st.day.sum / st.day.n : null,
-    baseline: baselineDays.length >= 7 ? baselineDays.reduce((s, d) => s + d.avg, 0) / baselineDays.length : 50,
+    baseline: baselineOf(completed),
     baselineDays: baselineDays.length,
     estimated: !asleep && st.day.estimated,
     wake: st.day?.wake ?? null,
@@ -642,13 +661,13 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
     timers,
     effects,
     curve: st.day?.curve ?? [],
-    days: [...st.days, ...(st.day ? [{ ...st.day, avg: st.day.n ? st.day.sum / st.day.n : null, current: true }] : [])].map(
-      ({ curve, sum, ...d }) => d,
-    ),
+    days: days.map(({ curve, sum, ...d }, i) => ({ ...d, baseline: baselines[i] })),
+    sleeps: sleeps.map((z) => ({ s: z.s, e: z.e, estimated: !!z.estimated })),
     byEntry: entryModifiers(timers, effects, items),
+    since: firstM, // the first thing ever logged
     // Where the forecast picks up: the state after this minute, and the timers still open.
     nowM,
-    resume: { ...st, days: [], day: st.day && { ...st.day, curve: [] } },
+    resume: { ...st, days: [], day: st.day && { ...st.day, curve: [], trace: [] } },
     running: items.filter((x) => x.entry.type === 'timed' && x.e === null).map((x) => ({ entry: x.entry, action: actionMap.get(x.entry.actionId), s: x.s })),
     state: { stacks: st.stacks, counter: st.counter, F: st.F, napRemoved: st.napRemoved },
   }

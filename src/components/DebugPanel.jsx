@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { EXPECTED } from '../fixtures'
 import { FORECAST } from '../forecast'
+import { CHART } from '../history'
 import { clock, minuteLabel, minutesLeft, shortDate, time, toInput } from '../format'
 import Curve from './Curve'
 import OutputDebug from './OutputDebug'
@@ -49,6 +50,29 @@ function Breakdown({ result }) {
         <tr className="dbg-total"><th>Power</th><td>{fmt(b.power)}</td><td className="muted">shown {Math.round(b.power)}</td></tr>
       </tbody>
     </table>
+  )
+}
+
+function HistoryTools({ engineNow, sandbox, set, onLoadFake, onWipe }) {
+  const [days, setDays] = useState('90')
+  const [when, setWhen] = useState('')
+  const n = Number(days)
+  const ok = Number.isInteger(n) && n >= 2 && n <= 730
+  return (
+    <>
+      <p className="small muted">Made up days, in the sandbox only. Replaces what's in the sandbox, never your real log.</p>
+      <div className="dbg-buttons">
+        <input type="number" inputMode="numeric" min="2" max="730" value={days} aria-label="Days of fake history" onChange={(e) => setDays(e.target.value)} />
+        <button type="button" className="btn small" disabled={!ok} onClick={() => onLoadFake(n)}>Generate days</button>
+        <button type="button" className="btn small" disabled={!sandbox} onClick={onWipe}>Clear fake history</button>
+      </div>
+      {!ok && <p className="small muted">2 to 730 days.</p>}
+      <p className="small muted">Jump the Last 24h chart to a time, up to {CHART.backDays} days back.</p>
+      <div className="dbg-buttons">
+        <input type="datetime-local" value={when} max={toInput(new Date(engineNow).toISOString())} aria-label="Time to jump to" onChange={(e) => setWhen(e.target.value)} />
+        <button type="button" className="btn small" disabled={!when} onClick={() => set({ tab: 1, jump: { m: Math.floor(Date.parse(when) / 60000) } })}>Jump</button>
+      </div>
+    </>
   )
 }
 
@@ -112,7 +136,7 @@ function Forecast({ cast, debug, set, setDebug, travelTo }) {
   )
 }
 
-export default function DebugPanel({ result, cast, output, onOpenSandbox, onSwitchPlan, engineNow, debug, setDebug, onLoadFixture, onExitSandbox, onWipeSandbox, onExport, sandboxStats, onClose }) {
+export default function DebugPanel({ result, cast, output, onOpenSandbox, onSwitchPlan, engineNow, debug, setDebug, onLoadFixture, onLoadFake, onExitSandbox, onWipeSandbox, onExport, sandboxStats, onClose }) {
   const [pick, setPick] = useState('')
   const set = (changes) => setDebug((d) => ({ ...d, ...changes }))
   const setOverride = (key, changes) => set({ overrides: { ...debug.overrides, [key]: { ...debug.overrides[key], ...changes } } })
@@ -178,6 +202,10 @@ export default function DebugPanel({ result, cast, output, onOpenSandbox, onSwit
 
         <Section title="Today's curve">
           <Curve points={result.curve} baseline={result.baseline} />
+        </Section>
+
+        <Section title="History charts">
+          <HistoryTools engineNow={engineNow} sandbox={debug.sandbox} set={set} onLoadFake={onLoadFake} onWipe={onWipeSandbox} />
         </Section>
 
         <Section title="Show all timers">

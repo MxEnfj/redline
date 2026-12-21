@@ -86,6 +86,16 @@ export async function loadSandbox(entries) {
   })
 }
 
+/** Replaces everything in the sandbox but its actions: log and plan history (debug). */
+export async function loadSandboxHistory({ entries, planVersions, planSwitches }) {
+  setSandbox(true)
+  const { entries: log, planVersions: versions, planSwitches: switches } = sandboxDb
+  await sandboxDb.transaction('rw', log, versions, switches, async () => {
+    await Promise.all([log.clear(), versions.clear(), switches.clear()])
+    await Promise.all([log.bulkAdd(entries), versions.bulkAdd(planVersions), switches.bulkAdd(planSwitches)])
+  })
+}
+
 export async function exportAll() {
   const [actions, entries, planVersions, planSwitches] = await Promise.all(
     [db.actions, db.entries, db.planVersions, db.planSwitches].map((t) => t.toArray()),

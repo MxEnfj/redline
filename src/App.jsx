@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, endEntry, exportAll, inSandbox, loadSandbox, logAction, logOutput, saveCheck, setSandbox, switchPlan, wipeSandbox } from './db'
+import { db, endEntry, exportAll, inSandbox, loadSandbox, loadSandboxHistory, logAction, logOutput, saveCheck, setSandbox, switchPlan, wipeSandbox } from './db'
 import { DEFAULT_K, clearSnapshots, runEngine } from './engine'
 import { buildFixture, fixtureStats } from './fixtures'
+import { fakeHistory } from './fake'
 import { FORECAST, forecast } from './forecast'
 import { dayKey, minuteLabel, shortDate, time } from './format'
+import { buildHistory } from './history'
 import { useNow, useTween } from './hooks'
 import { runOutput } from './output'
 import { derive } from './scores'
@@ -13,11 +15,13 @@ import EditEntry from './components/EditEntry'
 import EffectsSheet from './components/EffectsSheet'
 import Gauge from './components/Gauge'
 import History from './components/History'
+import HistoryScreen from './components/HistoryScreen'
 import LogSheet from './components/LogSheet'
 import MoodCheck from './components/MoodCheck'
 import OutputSheet from './components/OutputSheet'
 import PowerMap from './components/PowerMap'
 import PowerMapButton from './components/PowerMapButton'
+import { Screens, TabBar } from './components/Tabs'
 
 const DEBUG_START = {
   open: false,
@@ -30,6 +34,8 @@ const DEBUG_START = {
   forecast: FORECAST,
   force: [null, null, null],
   weekday: null,
+  tab: 0, // here so it survives entering and leaving the sandbox
+  jump: null,
 }
 const DAY = 24 * 3600 * 1000
 
@@ -102,6 +108,12 @@ function App({ debug, setDebug, remount }) {
     [entries, versions, switches, minute, debug.weekday],
   )
 
+  const history = useMemo(
+    () => (result && output && entries.length ? buildHistory({ result, output, now: minute * 60000 }) : null),
+    [result, output],
+  )
+  const setTab = (tab) => setDebug((d) => (d.tab === tab ? d : { ...d, tab }))
+
   useEffect(() => {
     if (!toast) return
     const timer = setTimeout(() => setToast(null), 5000)
@@ -152,25 +164,31 @@ function App({ debug, setDebug, remount }) {
     const { entries: fixture, day } = buildFixture(kind)
     await loadSandbox(fixture)
     clearSnapshots()
-    setDebug((d) => ({ ...d, sandbox: true, fixture: { kind, day: day.getTime() } }))
+    setDebug((d) => ({ ...d, sandbox: true, jump: null, fixture: { kind, day: day.getTime() } }))
+    remount()
+  }
+  const loadFake = async (days) => {
+    await loadSandboxHistory(fakeHistory(days))
+    clearSnapshots()
+    setDebug((d) => ({ ...d, sandbox: true, fixture: null, jump: null, travel: 0, tab: 1 }))
     remount()
   }
   const openSandbox = () => {
     setSandbox(true)
     clearSnapshots()
-    setDebug((d) => ({ ...d, sandbox: true, fixture: null }))
+    setDebug((d) => ({ ...d, sandbox: true, fixture: null, jump: null }))
     remount()
   }
   const exitSandbox = () => {
     setSandbox(false)
     clearSnapshots()
-    setDebug((d) => ({ ...d, sandbox: false, fixture: null }))
+    setDebug((d) => ({ ...d, sandbox: false, fixture: null, jump: null }))
     remount()
   }
   const wipe = async () => {
     await wipeSandbox()
     clearSnapshots()
-    setDebug((d) => ({ ...d, fixture: null }))
+    setDebug((d) => ({ ...d, fixture: null, jump: null }))
     remount()
   }
   const exportEntries = async () => {
@@ -183,9 +201,24 @@ function App({ debug, setDebug, remount }) {
   const sandboxStats =
     debug.sandbox && debug.fixture && result ? { kind: debug.fixture.kind, day: debug.fixture.day, ...fixtureStats(result, new Date(debug.fixture.day)) } : null
 
+  const toaster = (
+    <div aria-live="polite">
+      {toast && (
+        <div className="toast">
+          <span>{toast.message}</span>
+          {toast.undo && (
+            <button type="button" onClick={() => { toast.undo(); setToast(null) }}>Undo</button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+
   return (
     <>
-      <main className={debug.open ? 'debugging' : ''}>
+      <Screens tab={debug.tab} onTab={setTab}>
+        <>
+      <div className="scroll"><main className={debug.open ? 'debugging' : ''}>
         <Header now={engineNow} debug={debug} />
         <div className="gauge-area">
           <Gauge
@@ -220,20 +253,28 @@ function App({ debug, setDebug, remount }) {
         )}
 
         {entries && <History entries={entries} mods={result?.byEntry} gains={output?.gains} onEdit={setEditing} onEnd={(e) => record(() => endEntry(e))} />}
-      </main>
+      </main></div>
 
-      <div className="bottom">
-        <div aria-live="polite">
-          {toast && (
-            <div className="toast">
-              <span>{toast.message}</span>
-              {toast.undo && (
-                <button type="button" onClick={() => { toast.undo(); setToast(null) }}>Undo</button>
-              )}
-            </div>
-          )}
+      {!debug.open && (
+        <div className="bottom">
+          {toaster}
+          <div className="log-buttons">
+            <button type="button" className="log-button" disabled={recovery} onClick={() => setLogging(true)}>Log power</button>
+            <button type="button" className="log-button output" disabled={recovery} onClick={() => setProducing(true)}>Log output</button>
+          </div>
         </div>
-        {debug.open && result && output ? (
+      )}
+        </>
+        <div className="scroll">
+          <div className={`history-screen${debug.open ? ' debugging' : ''}`}>
+            <Header now={engineNow} debug={debug} />
+            {entries && result && output && <HistoryScreen history={history} jump={debug.jump} />}
+          </div>
+        </div>
+      </Screens>
+      {debug.open && result && output && (
+        <div className="bottom over-tabs">
+          {toaster}
           <DebugPanel
             result={result}
             cast={cast}
@@ -244,19 +285,16 @@ function App({ debug, setDebug, remount }) {
             debug={debug}
             setDebug={setDebug}
             onLoadFixture={loadFixture}
+            onLoadFake={loadFake}
             onExitSandbox={exitSandbox}
             onWipeSandbox={wipe}
             onExport={exportEntries}
             sandboxStats={sandboxStats}
             onClose={() => setDebug((d) => ({ ...d, open: false }))}
           />
-        ) : (
-          <div className="log-buttons">
-            <button type="button" className="log-button" disabled={recovery} onClick={() => setLogging(true)}>Log power</button>
-            <button type="button" className="log-button output" disabled={recovery} onClick={() => setProducing(true)}>Log output</button>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
+      <TabBar tab={debug.tab} onTab={setTab} />
 
       {logging && actions && (
         <LogSheet

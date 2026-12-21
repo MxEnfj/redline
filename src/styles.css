@@ -22,6 +22,8 @@
   --press-soft: #1d2025;
   --chip: #2c3038;
   --grid: #23262c;
+  --bar: #1a1c20;
+  --bar-h: calc(58px + env(safe-area-inset-bottom));
   --digits: 'Orbitron Variable', sans-serif;
   color-scheme: dark;
   accent-color: var(--red);
@@ -48,7 +50,7 @@ h2:focus { outline: none; }
 main {
   max-width: 440px;
   margin: 0 auto;
-  padding: calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 104px);
+  padding: calc(env(safe-area-inset-top) + 18px) 16px 104px;
 }
 main.debugging { padding-bottom: 62vh; }
 
@@ -127,8 +129,8 @@ main.debugging { padding-bottom: 62vh; }
 
 /* Bottom bar */
 .bottom {
-  position: fixed; inset: auto 0 0; max-width: 440px; margin: 0 auto;
-  padding: 28px 16px calc(env(safe-area-inset-bottom) + 16px);
+  position: absolute; inset: auto 0 0; max-width: 440px; margin: 0 auto;
+  padding: 28px 16px 16px;
   background: linear-gradient(transparent, var(--bg) 28px);
   pointer-events: none;
 }
@@ -345,6 +347,7 @@ html.recovery {
   --press-soft: #1a2537;
   --chip: #2a3852;
   --grid: #1f2b40;
+  --bar: #1b2538;
   --red: #00e1ff;
   --red-text: #01e2fe;
   --red-press: #01d6fe;
@@ -505,3 +508,81 @@ html.recovery .map-badge { color: var(--bg); }
 .dbg-output td { font: 500 12px 'Inter Variable', sans-serif; font-variant-numeric: tabular-nums; }
 .dbg-field { display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 8px; font-size: 13px; color: var(--silver); }
 .dbg-field input, .dbg-field select { width: 100%; min-width: 0; height: 38px; padding: 0 8px; background: var(--bg); color: var(--white); border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+
+/* Screens and tab bar */
+.screens { position: fixed; inset: 0 0 var(--bar-h); overflow: hidden; overflow: clip; touch-action: pan-y; }
+.track { display: flex; height: 100%; transition: transform .25s ease-out; will-change: transform; }
+.track.dragging { transition: none; user-select: none; -webkit-user-select: none; }
+.screen { position: relative; flex: 0 0 100%; min-width: 0; height: 100%; }
+/* A scroller switches sideways panning back on, so it has to be turned off here again. */
+.scroll { height: 100%; touch-action: pan-y; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; }
+.bottom.over-tabs { position: fixed; bottom: var(--bar-h); }
+.tab-bar { position: fixed; inset: auto 0 0; display: flex; justify-content: center; height: var(--bar-h); padding-bottom: env(safe-area-inset-bottom); background: var(--bar); }
+/* A fifth of the bar each, so three more fit without moving how these two are spaced. */
+.tab-bar button { flex: 0 0 min(20%, 88px); display: grid; place-items: center; color: #fff; opacity: .4; transition: opacity .2s; }
+.tab-bar button[aria-current] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .track, .tab-bar button { transition: none; } }
+
+/* History screen */
+.history-screen { max-width: 440px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 18px) 16px 20px; }
+.history-screen.debugging { padding-bottom: 62vh; }
+.h-empty { padding: 34vh 0 0; text-align: center; color: var(--muted); }
+.h-charts { display: flex; flex-direction: column; gap: 12px; }
+.h-card { padding: 12px 10px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+.h-card header { display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 2px; }
+.h-card h2 { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.h-when { order: 1; margin-left: auto; font: 500 10.5px var(--digits); color: var(--muted); white-space: nowrap; }
+.h-select { order: 2; height: 28px; padding: 0 4px; background: var(--bg); color: var(--white); border: 1px solid var(--line); border-radius: 8px; font: 500 12px 'Inter Variable', sans-serif; }
+.h-legend { display: grid; gap: 6px; margin: 6px 2px 4px; }
+.h-legend span { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.h-legend b { display: block; margin-top: 1px; font: 700 15px/1.3 var(--digits); }
+.h-legend b.red { color: var(--red-text); }
+.h-key { flex: none; width: 12px; height: 0; }
+.h-key.live { border-top: 2.5px solid var(--red); }
+.h-key.avg { border-top: 1px solid var(--red); }
+.h-key.base { border-top: 2.5px dotted var(--h-gray); }
+.h-key.size { border-top: 2px solid var(--h-gray); }
+.h-key.out, .h-key.bar { height: 7px; background: rgb(201 205 211 / .6); border-top: 1.5px solid var(--silver); }
+.h-key.bar { width: 6px; background: var(--silver); }
+.h-body { display: flex; }
+.h-note { margin: 6px 0 0; font-size: clamp(9px, 2.7vw, 11.5px); white-space: nowrap; color: var(--muted); text-align: center; }
+.h-axis { flex: none; overflow: visible; }
+.h-axis text, .h-tick { font: 500 9.5px var(--digits); fill: var(--muted); }
+.h-axis text { dominant-baseline: central; }
+.h-tick { text-anchor: middle; }
+.plot { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; touch-action: pan-x pan-y; scrollbar-width: none; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.plot::-webkit-scrollbar { display: none; }
+.plot svg { display: block; }
+.h-card { --h-gray: #9a9fa9; }
+.plot path, .plot line { fill: none; }
+.h-grid { stroke: var(--grid); }
+.h-sleep { fill: rgb(0 0 0 / .32); }
+.h-live { stroke: var(--red); stroke-width: 2; stroke-linejoin: round; }
+.h-avg { stroke: var(--red); stroke-width: 1; }
+.h-base { stroke: var(--h-gray); stroke-width: 1.8; stroke-dasharray: 0 4.5; stroke-linecap: round; }
+.h-base.main { stroke: #c0c4cc; stroke-width: 4.2; stroke-dasharray: 0 7; }
+.h-base-back { stroke: var(--card); stroke-width: 8; stroke-linejoin: round; stroke-linecap: round; }
+.plot path.h-out { fill: rgb(201 205 211 / .6); }
+.h-out-edge { stroke: var(--silver); stroke-width: 1.5; }
+/* On the daily chart the area steps back, so the baseline leads. */
+.plot .h-quiet .h-out { fill-opacity: .55; }
+.h-quiet .h-out-edge { stroke-opacity: .65; stroke-width: 1.2; }
+.plot path.h-out-back { fill: var(--card); }
+.plot path.h-over { fill: var(--red); fill-opacity: .6; }
+.h-over-edge { stroke: var(--red); stroke-width: 1.5; }
+.h-wake line { stroke: var(--line-strong); }
+.h-wake text { font: 500 9px var(--digits); fill: var(--silver); }
+.h-flag line { stroke: var(--white); stroke-opacity: .55; }
+.plot .h-flag path { fill: var(--white); }
+.h-flag text { font: 600 10px 'Inter Variable', sans-serif; fill: var(--white); dominant-baseline: central; }
+.h-bar { fill: var(--silver); }
+.h-bar.over { fill: var(--red); }
+.h-rest line { stroke: var(--muted); stroke-width: 2; }
+.h-rest text { font-size: 9px; fill: var(--muted); text-anchor: middle; }
+.h-ref { stroke: var(--white); stroke-opacity: .7; stroke-dasharray: 1.5 4; stroke-linecap: round; stroke-width: 1.5; }
+.h-size { stroke: var(--h-gray); stroke-width: 1.8; }
+.h-size-back { stroke: var(--card); stroke-width: 4.5; }
+.h-cross line { stroke: var(--white); stroke-opacity: .8; }
+.h-cross circle { stroke: var(--card); stroke-width: 1.5; fill: var(--silver); }
+.h-cross .live, .h-cross .avg { fill: var(--red); }
+.h-cross .base, .h-cross .size { fill: var(--h-gray); }

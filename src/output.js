@@ -183,6 +183,7 @@ function scorePlan(plan, weekday, entries, now) {
   })
   const byAction = new Map(rows.map((r) => [r.action.id, r]))
   const gains = {}
+  const climbs = [] // [when, how much], for the history chart
   // In the order they were completed: a timed session counts when it ends.
   const doneAt = (e) => (e.type === 'timed' ? (e.end ? ms(e.end) : Infinity) : ms(e.start))
   const sorted = [...entries].sort((a, b) => doneAt(a) - doneAt(b) || ms(a.start) - ms(b.start) || ms(a.createdAt) - ms(b.createdAt))
@@ -195,6 +196,7 @@ function scorePlan(plan, weekday, entries, now) {
     }
     const before = row.done
     const wasFull = row.counted >= row.max
+    const minsBefore = row.mins
     if (e.type === 'timed') {
       row.mins += minutesOf(e, now)
       row.done = Math.floor(row.mins / row.action.stackMins)
@@ -202,11 +204,34 @@ function scorePlan(plan, weekday, entries, now) {
     const counted = Math.min(row.done, row.max)
     const gained = counted - row.counted
     const over = row.done - before - gained
+    if (e.type === 'timed') {
+      // Each block counts from the minute it was full, like the live score.
+      for (let k = 1; k <= gained; k++) {
+        climbs.push([(minuteOf(ms(e.start)) + (before + k) * row.action.stackMins - minsBefore) * MINUTE, row.perStack])
+      }
+    } else if (gained) climbs.push([ms(e.start), gained * row.perStack])
     row.counted = counted
     row.contribution = counted * row.perStack
     gains[e.id] = { gain: gained * row.perStack, over, note: gained ? (over ? `${over} over max` : null) : over || wasFull ? 'over max' : null }
   }
-  return { rows, off: actions.filter((a) => !isOn(a, weekday)), score: on.length ? sum(rows.map((r) => r.contribution)) : null, gains }
+  return { rows, off: actions.filter((a) => !isOn(a, weekday)), score: on.length ? sum(rows.map((r) => r.contribution)) : null, gains, climbs: climbs.sort((a, b) => a[0] - b[0]) }
+}
+
+/** When the plan in force changed, as `{ at, title }`. `days` are scored days, oldest first. */
+function planChanges(days, versions, switches) {
+  const out = []
+  let current = days[0]?.plan?.id
+  const to = (id, at, day) => {
+    if (id === current) return
+    current = id
+    out.push({ at, title: plansAt(versions, day.end).find((p) => p.id === id)?.title ?? '' })
+  }
+  for (const day of days) {
+    const during = switches.slice(1).filter((s) => s.mode === 'now' && ms(s.at) > day.start && ms(s.at) < day.end)
+    to(planIdOn(switches.filter((s) => !during.includes(s)), day), day.start, day)
+    for (const s of during) to(planIdOn(switches.slice(0, switches.indexOf(s) + 1), day), ms(s.at), day)
+  }
+  return out
 }
 
 /**
@@ -218,7 +243,7 @@ export function runOutput({ entries, versions, switches, now, weekday = null }) 
   const upTo = (minuteOf(now) + 1) * MINUTE - 1 // the whole current minute, like the Power engine
   const days = outputDays(entries, upTo)
   const today = days.at(-1)
-  const buckets = new Map([[today, []]])
+  const buckets = new Map(days.map((d) => [d, []]))
   const voided = new Map()
   let i = 0
   const output = entries.filter((e) => isOutput(e) && ms(e.start) <= upTo).sort((a, b) => ms(a.start) - ms(b.start))
@@ -231,7 +256,6 @@ export function runOutput({ entries, versions, switches, now, weekday = null }) 
       continue
     }
     while (ms(e.start) >= days[i].end) i++
-    if (!buckets.has(days[i])) buckets.set(days[i], [])
     buckets.get(days[i]).push(e)
   }
 
@@ -257,9 +281,14 @@ export function runOutput({ entries, versions, switches, now, weekday = null }) 
   const live = plansAt(versions, Infinity)
   const current = results.find((r) => r.start === today.start)
   const nextId = switches.at(-1)?.planId
+  const began = ms(versions[0]?.at)
+  // Days that ended before goal plans existed have no score, rather than a 0 nobody earned.
+  const history = results.map((r) => (r.end <= began && !r.entries.length ? { ...r, score: null, before: true } : r))
   return {
     today: current,
-    days: results.sort((a, b) => a.start - b.start),
+    days: results.filter((r) => r === current || r.entries.length),
+    history,
+    changes: planChanges(history, versions, switches),
     gains,
     plans: live.filter((p) => !p.deletedAt),
     next: nextId && nextId !== current.plan?.id ? live.find((p) => p.id === nextId) ?? null : null,
