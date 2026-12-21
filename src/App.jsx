@@ -79,7 +79,7 @@ function Header({ now, debug }) {
         {debug.sandbox && <b className="pill">Sandbox</b>}
         {debug.travel !== 0 && <b className="pill">Time travel</b>}
       </span>
-      <img className="top-logo" src="/logo-red.webp" alt="Redline" width="768" height="647" />
+      <img className="top-logo" src={`${import.meta.env.BASE_URL}logo-red.webp`} alt="Redline" width="768" height="647" />
       <time>{shortDate(now)} · {time(new Date(now).toISOString())}</time>
     </header>
   )
