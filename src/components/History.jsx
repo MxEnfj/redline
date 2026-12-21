@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { countUp, dayKey, dayLabel, duration, sizeLabel, span, time } from '../format'
+import { countUp, dayKey, dayLabel, duration, gainPct, signedNum, sizeLabel, span, time } from '../format'
 import { useNow } from '../hooks'
+import { isOutput } from '../output'
 import { FEELINGS, PART_1, PART_2, hasPart2, signed } from '../mood'
 
 const PAGE = 100
@@ -12,7 +13,19 @@ function Modifier({ mod }) {
   const small = running ? 'running' : note ?? (left != null ? span(left) : '')
   return (
     <span className="mod">
-      <b className={value < 0 ? 'neg' : ''}>{value == null ? '' : value > 0 ? `+${value}` : value}</b>
+      <b className={value < 0 ? 'neg' : ''}>{value == null ? '' : `${signedNum(value)}⚡`}</b>
+      {small && <small>{small}</small>}
+    </span>
+  )
+}
+
+/** What an output entry added to the Action Score. */
+function Gain({ gain }) {
+  if (!gain) return null
+  const small = gain.voided ? 'reset' : gain.note
+  return (
+    <span className="mod">
+      <b>{gain.voided ? <s>{gainPct(gain.gain)}🎯</s> : `${gainPct(gain.gain)}🎯`}</b>
       {small && <small>{small}</small>}
     </span>
   )
@@ -21,10 +34,11 @@ function Modifier({ mod }) {
 function details(e) {
   if (e.type === 'timed') return `${time(e.start)} to ${time(e.end)} · ${duration(e.start, e.end)}`
   if (e.type === 'sized') return `${time(e.start)} · ${sizeLabel(e.size)}`
+  if (e.quantity > 1) return `${time(e.start)} · ×${e.quantity}`
   return time(e.start)
 }
 
-function Timers({ entries, mods, onEdit, onEnd }) {
+function Timers({ entries, mods, gains, onEdit, onEnd }) {
   const now = useNow(1000)
   return (
     <ul className="timers">
@@ -38,7 +52,8 @@ function Timers({ entries, mods, onEdit, onEnd }) {
                 <span className="row-name">{e.name}</span>
                 <span className="muted">
                   {day === 'Today' ? '' : `${day} `}{time(e.start)}
-                  {mods[e.id]?.value ? <b className={mods[e.id].value < 0 ? 'neg' : 'pos'}> · {mods[e.id].value > 0 ? '+' : ''}{mods[e.id].value}</b> : null}
+                  {mods[e.id]?.value ? <b className={mods[e.id].value < 0 ? 'neg' : 'pos'}> · {signedNum(mods[e.id].value)}⚡</b> : null}
+                  {isOutput(e) && gains[e.id] ? <b className="pos"> · {gainPct(gains[e.id].gain)}🎯</b> : null}
                 </span>
               </span>
               <span className="timer-count">
@@ -81,7 +96,7 @@ function CheckRow({ entry, mod, onEdit }) {
 }
 
 /** `entries` comes newest first. */
-export default function History({ entries, mods = {}, onEdit, onEnd }) {
+export default function History({ entries, mods = {}, gains = {}, onEdit, onEnd }) {
   const now = useNow(60000)
   const [limit, setLimit] = useState(PAGE)
   const running = entries.filter((e) => e.type === 'timed' && e.end === null)
@@ -96,7 +111,7 @@ export default function History({ entries, mods = {}, onEdit, onEnd }) {
 
   return (
     <section className="history" aria-label="History">
-      {running.length > 0 && <Timers entries={running} mods={mods} onEdit={onEdit} onEnd={onEnd} />}
+      {running.length > 0 && <Timers entries={running} mods={mods} gains={gains} onEdit={onEdit} onEnd={onEnd} />}
       {entries.length === 0 && <p className="empty">Nothing logged yet.</p>}
       {days.map((day) => (
         <div key={day.key}>
@@ -105,10 +120,10 @@ export default function History({ entries, mods = {}, onEdit, onEnd }) {
             {day.entries.map((e) => (
               <li key={e.id}>
                 {e.type === 'check' ? <CheckRow entry={e} mod={mods[e.id]} onEdit={onEdit} /> : (
-                <button type="button" className="row" onClick={() => onEdit(e)}>
+                <button type="button" className={`row${e.voided ? ' voided' : ''}`} onClick={() => onEdit(e)}>
                   <span className="row-emoji">{e.emoji}</span>
                   <span><span className="row-name">{e.name}</span> <span className="muted">· {details(e)}</span></span>
-                  <Modifier mod={mods[e.id]} />
+                  {isOutput(e) ? <Gain gain={gains[e.id]} /> : <Modifier mod={mods[e.id]} />}
                 </button>
                 )}
               </li>

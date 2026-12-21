@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CAUSE_OPTIONS, CLEAR_OPTIONS } from '../engine'
-import { firstEmoji } from '../format'
+import { EmojiField, Num, Segmented } from './Fields'
 
 const QUICK_PICKS = ['💧', '🚶', '☀️', '🧘', '🍺', '🎮', '📚', '🚿']
 const TYPES = [
@@ -35,31 +35,6 @@ function cleanScoring(s) {
     causes: s.causes.effect ? { effect: s.causes.effect, duration: clamp(s.causes.duration, 1, 10080) } : null,
     clears: s.clears,
   }
-}
-
-function Num({ label, value, onChange, min, max, unit }) {
-  return (
-    <label className="num">
-      <span>{label}</span>
-      <span className="num-input">
-        <input type="number" inputMode="numeric" value={value} min={min} max={max} onChange={(e) => onChange(e.target.value)} />
-        {unit && <i>{unit}</i>}
-      </span>
-    </label>
-  )
-}
-
-function Segmented({ name, options, value, onChange }) {
-  return (
-    <div className="segmented">
-      {options.map(([id, label]) => (
-        <label key={id}>
-          <input type="radio" name={name} checked={value === id} onChange={() => onChange(id)} />
-          <span>{label}</span>
-        </label>
-      ))}
-    </div>
-  )
 }
 
 function ScoringFields({ type, scoring, set }) {
@@ -157,7 +132,7 @@ export default function ActionForm({ action, onSave, confirmDelete, onDelete, on
     >
       {confirmDelete && (
         <div className="confirm" role="alert">
-          <p>Delete {action.name}? It leaves the Log action grid. Its past entries stay in your log.</p>
+          <p>Delete {action.name}? It leaves the Log power grid. Its past entries stay in your log.</p>
           <div className="buttons">
             <button type="button" className="btn" onClick={onKeep}>Keep</button>
             <button type="button" className="btn primary" onClick={onDelete}>Delete</button>
@@ -169,25 +144,7 @@ export default function ActionForm({ action, onSave, confirmDelete, onDelete, on
         <input value={name} maxLength={24} autoComplete="off" enterKeyHint="done" onChange={(e) => setName(e.target.value)} />
       </label>
 
-      <div className="field">
-        <label htmlFor="emoji">Icon</label>
-        <div className="emoji-row">
-          <input
-            id="emoji"
-            className="emoji-input"
-            value={emoji}
-            placeholder="🙂"
-            autoComplete="off"
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => setEmoji(firstEmoji(e.target.value))}
-          />
-          <div className="picks">
-            {QUICK_PICKS.map((p) => (
-              <button type="button" key={p} aria-label={`Use ${p}`} aria-pressed={emoji === p} onClick={() => setEmoji(p)}>{p}</button>
-            ))}
-          </div>
-        </div>
-      </div>
+      <EmojiField value={emoji} picks={QUICK_PICKS} onChange={setEmoji} />
 
       {!action && (
         <fieldset className="field">

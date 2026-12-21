@@ -3,6 +3,7 @@ import { EXPECTED } from '../fixtures'
 import { FORECAST } from '../forecast'
 import { clock, minuteLabel, minutesLeft, shortDate, time, toInput } from '../format'
 import Curve from './Curve'
+import OutputDebug from './OutputDebug'
 
 const SLIDERS = [
   ['livePower', 'Live Power', 100],
@@ -111,7 +112,7 @@ function Forecast({ cast, debug, set, setDebug, travelTo }) {
   )
 }
 
-export default function DebugPanel({ result, cast, engineNow, debug, setDebug, onLoadFixture, onExitSandbox, onWipeSandbox, onExport, sandboxStats, onClose }) {
+export default function DebugPanel({ result, cast, output, onOpenSandbox, onSwitchPlan, engineNow, debug, setDebug, onLoadFixture, onExitSandbox, onWipeSandbox, onExport, sandboxStats, onClose }) {
   const [pick, setPick] = useState('')
   const set = (changes) => setDebug((d) => ({ ...d, ...changes }))
   const setOverride = (key, changes) => set({ overrides: { ...debug.overrides, [key]: { ...debug.overrides[key], ...changes } } })
@@ -133,6 +134,13 @@ export default function DebugPanel({ result, cast, engineNow, debug, setDebug, o
       <div className="dbg-scroll">
         <Section title="Breakdown (now)" open>
           <Breakdown result={result} />
+        </Section>
+
+        <Section title="Output (today)">
+          <OutputDebug
+            output={output} engineNow={engineNow} sandbox={debug.sandbox} weekday={debug.weekday}
+            onWeekday={(weekday) => set({ weekday })} onSandbox={onOpenSandbox} onSwitch={onSwitchPlan}
+          />
         </Section>
 
         <Section title="Overrides">
@@ -184,6 +192,7 @@ export default function DebugPanel({ result, cast, engineNow, debug, setDebug, o
           <div className="dbg-buttons">
             <button type="button" className="btn small" onClick={() => onLoadFixture('right')}>Load right day</button>
             <button type="button" className="btn small" onClick={() => onLoadFixture('wrong')}>Load wrong day</button>
+            <button type="button" className="btn small" disabled={debug.sandbox} onClick={onOpenSandbox}>Open sandbox</button>
             <button type="button" className="btn small" disabled={!debug.sandbox} onClick={onExitSandbox}>Exit sandbox</button>
           </div>
           {sandboxStats && (

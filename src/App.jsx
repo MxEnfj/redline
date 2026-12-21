@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, endEntry, exportAll, inSandbox, loadSandbox, logAction, saveCheck, setSandbox, wipeSandbox } from './db'
+import { db, endEntry, exportAll, inSandbox, loadSandbox, logAction, logOutput, saveCheck, setSandbox, switchPlan, wipeSandbox } from './db'
 import { DEFAULT_K, clearSnapshots, runEngine } from './engine'
 import { buildFixture, fixtureStats } from './fixtures'
 import { FORECAST, forecast } from './forecast'
 import { dayKey, minuteLabel, shortDate, time } from './format'
 import { useNow, useTween } from './hooks'
+import { runOutput } from './output'
 import { derive } from './scores'
 import DebugPanel from './components/DebugPanel'
 import EditEntry from './components/EditEntry'
@@ -14,6 +15,7 @@ import Gauge from './components/Gauge'
 import History from './components/History'
 import LogSheet from './components/LogSheet'
 import MoodCheck from './components/MoodCheck'
+import OutputSheet from './components/OutputSheet'
 import PowerMap from './components/PowerMap'
 import PowerMapButton from './components/PowerMapButton'
 
@@ -27,6 +29,7 @@ const DEBUG_START = {
   fixture: null,
   forecast: FORECAST,
   force: [null, null, null],
+  weekday: null,
 }
 const DAY = 24 * 3600 * 1000
 
@@ -72,6 +75,7 @@ function Header({ now, debug }) {
 
 function App({ debug, setDebug, remount }) {
   const [logging, setLogging] = useState(false)
+  const [producing, setProducing] = useState(false)
   const [checking, setChecking] = useState(false)
   const [editing, setEditing] = useState(null)
   const [showEffects, setShowEffects] = useState(false)
@@ -81,6 +85,8 @@ function App({ debug, setDebug, remount }) {
 
   const allActions = useLiveQuery(() => db.actions.orderBy('order').toArray())
   const entries = useLiveQuery(() => db.entries.orderBy('start').reverse().toArray())
+  const versions = useLiveQuery(() => db.planVersions.orderBy('id').toArray())
+  const switches = useLiveQuery(() => db.planSwitches.orderBy('id').toArray())
   const actions = allActions?.filter((a) => !a.deletedAt)
 
   const now = useNow(60000)
@@ -89,6 +95,11 @@ function App({ debug, setDebug, remount }) {
   const result = useMemo(
     () => entries && allActions && runEngine({ entries, actions: allActions, now: minute * 60000, K: debug.K }),
     [entries, allActions, minute, debug.K],
+  )
+
+  const output = useMemo(
+    () => entries && versions && switches && runOutput({ entries, versions, switches, now: minute * 60000, weekday: debug.weekday }),
+    [entries, versions, switches, minute, debug.weekday],
   )
 
   useEffect(() => {
@@ -111,7 +122,7 @@ function App({ debug, setDebug, remount }) {
     livePower: Math.round(result?.livePower ?? 0),
     avgPower: Math.round(result?.avgPower ?? result?.livePower ?? 0),
     baseline: Math.round(result?.baseline ?? 50),
-    actionScore: 0,
+    actionScore: output?.today.score == null ? null : Math.round(output.today.score), // null: rest day
   }
   const o = debug.overrides
   const scores = Object.fromEntries(Object.entries(engine).map(([k, v]) => [k, o[k].on ? o[k].value : v]))
@@ -121,7 +132,7 @@ function App({ debug, setDebug, remount }) {
     [result, scores.baseline, debug.K, debug.forecast, debug.force],
   )
   const asleep = !!result?.asleep && !o.livePower.on
-  const runningIds = new Set(entries?.filter((e) => e.type === 'timed' && e.end === null).map((e) => e.actionId))
+  const runningIds = new Set(entries?.filter((e) => e.type === 'timed' && e.end === null && !e.voided).map((e) => e.actionId))
   const checkDue = entries && !entries.some((e) => e.type === 'check' && Date.now() - Date.parse(e.start) < DAY)
   // Recovery mode: a Sleep or Nap timer is running. Everything red turns cyan and logging waits.
   const recovery = !!entries?.some((e) => (e.actionId === 'sleep' || e.actionId === 'nap') && e.end === null)
@@ -134,7 +145,7 @@ function App({ debug, setDebug, remount }) {
       ...d,
       open: true,
       // Sliders that aren't overriding start from what the engine shows now.
-      overrides: Object.fromEntries(Object.entries(d.overrides).map(([k, v]) => [k, v.on ? v : { ...v, value: engine[k] }])),
+      overrides: Object.fromEntries(Object.entries(d.overrides).map(([k, v]) => [k, v.on ? v : { ...v, value: engine[k] ?? 0 }])),
     }))
 
   const loadFixture = async (kind) => {
@@ -142,6 +153,12 @@ function App({ debug, setDebug, remount }) {
     await loadSandbox(fixture)
     clearSnapshots()
     setDebug((d) => ({ ...d, sandbox: true, fixture: { kind, day: day.getTime() } }))
+    remount()
+  }
+  const openSandbox = () => {
+    setSandbox(true)
+    clearSnapshots()
+    setDebug((d) => ({ ...d, sandbox: true, fixture: null }))
     remount()
   }
   const exitSandbox = () => {
@@ -173,6 +190,7 @@ function App({ debug, setDebug, remount }) {
         <div className="gauge-area">
           <Gauge
             {...scores}
+            actionScore={scores.actionScore ?? 0}
             asleep={asleep}
             recovery={recovery}
             intro={result ? intro : 0}
@@ -201,7 +219,7 @@ function App({ debug, setDebug, remount }) {
           <p className={`status${status.red ? ' red' : ''}`}>{asleep ? 'Asleep' : status.text}</p>
         )}
 
-        {entries && <History entries={entries} mods={result?.byEntry} onEdit={setEditing} onEnd={(e) => record(() => endEntry(e))} />}
+        {entries && <History entries={entries} mods={result?.byEntry} gains={output?.gains} onEdit={setEditing} onEnd={(e) => record(() => endEntry(e))} />}
       </main>
 
       <div className="bottom">
@@ -215,10 +233,13 @@ function App({ debug, setDebug, remount }) {
             </div>
           )}
         </div>
-        {debug.open && result ? (
+        {debug.open && result && output ? (
           <DebugPanel
             result={result}
             cast={cast}
+            output={output}
+            onOpenSandbox={openSandbox}
+            onSwitchPlan={(options) => record(() => switchPlan(options))}
             engineNow={engineNow}
             debug={debug}
             setDebug={setDebug}
@@ -230,7 +251,10 @@ function App({ debug, setDebug, remount }) {
             onClose={() => setDebug((d) => ({ ...d, open: false }))}
           />
         ) : (
-          <button type="button" className="log-button" disabled={recovery} onClick={() => setLogging(true)}>+ Log action</button>
+          <div className="log-buttons">
+            <button type="button" className="log-button" disabled={recovery} onClick={() => setLogging(true)}>Log power</button>
+            <button type="button" className="log-button output" disabled={recovery} onClick={() => setProducing(true)}>Log output</button>
+          </div>
         )}
       </div>
 
@@ -249,6 +273,18 @@ function App({ debug, setDebug, remount }) {
           }}
         />
       )}
+      {producing && output && (
+        <OutputSheet
+          output={output}
+          runningIds={runningIds}
+          onClose={() => setProducing(false)}
+          onSwitch={(options) => record(() => switchPlan(options))}
+          onLog={(action, quantity) => {
+            setProducing(false)
+            record(() => logOutput(action, output.today.plan.id, quantity))
+          }}
+        />
+      )}
       {checking && (
         <MoodCheck
           onClose={() => setChecking(false)}
@@ -264,20 +300,21 @@ function App({ debug, setDebug, remount }) {
       {showMap && cast && (
         <PowerMap f={cast} windowMins={debug.forecast.windowMins} sleepLabel={minuteLabel(debug.forecast.sleepTime)} onClose={() => setShowMap(false)} />
       )}
-      {editing && <EditEntry entry={editing} action={allActions?.find((a) => a.id === editing.actionId)} onClose={() => setEditing(null)} />}
+      {editing && <EditEntry entry={editing} action={allActions?.find((a) => a.id === editing.actionId)} output={output} onClose={() => setEditing(null)} />}
     </>
   )
 }
 
 function Columns({ scores, potential, intro }) {
-  const target = { actionScore: scores.actionScore, avgPower: scores.avgPower, potential: potential ?? 0 }
+  const target = { actionScore: scores.actionScore ?? 0, avgPower: scores.avgPower, potential: potential ?? 0 }
+  const rest = scores.actionScore === null
   const v = useTweenColumns(target, intro)
   const pct = Math.round(v.potential)
   return (
     <dl className="columns">
-      <div><dt>Action Score</dt><dd>{Math.round(v.actionScore)}</dd></div>
+      <div><dt>Action Score</dt><dd>{rest ? '—' : Math.round(v.actionScore)}</dd></div>
       <div><dt>Avg Power</dt><dd>{Math.round(v.avgPower)}</dd></div>
-      <div><dt>Potential</dt><dd className={pct > 100 ? 'red' : ''}>{potential === null ? '--' : `${pct}%`}</dd></div>
+      <div><dt>Potential</dt><dd className={!rest && pct > 100 ? 'red' : ''}>{rest ? '\u00a0' : potential === null ? '--' : `${pct}%`}</dd></div>
     </dl>
   )
 }

@@ -7,12 +7,12 @@ export const DEFAULT_SCORES = {
   livePower: 50, // Power right now, 0 to 100
   avgPower: 50, // today's average Power, 0 to 100
   baseline: 50, // 4 week Power average, 0 to 100
-  actionScore: 0, // today's Action Score, 0 and up
+  actionScore: 0, // today's Action Score, 0 and up, or null on a rest day
 }
 
 export function derive({ livePower, avgPower, baseline, actionScore }) {
   return {
-    potential: avgPower === 0 ? null : Math.round((actionScore / avgPower) * 100),
+    potential: avgPower === 0 || actionScore === null ? null : Math.round((actionScore / avgPower) * 100),
     baselineDiff: baseline === 0 ? null : Math.round(((livePower - baseline) / baseline) * 100),
     status: getStatus({ livePower, avgPower, baseline, actionScore }),
   }

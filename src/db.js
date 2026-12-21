@@ -1,4 +1,5 @@
 import Dexie from 'dexie'
+import { defaultPlans, linkWeights, shares, withAction } from './output'
 
 const DEFAULT_ACTIONS = [
   ['mood-check', '🙂', 'Mood check', 'check'],
@@ -15,6 +16,16 @@ const DEFAULT_ACTIONS = [
 const defaultAction = ([id, emoji, name, type], order, createdAt) => ({
   id, name, emoji, type, isDefault: true, order, createdAt, deletedAt: null,
 })
+
+/** The plans and which one is active, as two timelines. Every edit adds a row, so past days keep theirs. */
+const seedPlans = (tx) => {
+  const at = new Date().toISOString()
+  const plans = defaultPlans()
+  return Promise.all([
+    tx.table('planVersions').add({ at, plans }),
+    tx.table('planSwitches').add({ at, planId: plans[0].id, mode: 'now', after: null }),
+  ])
+}
 
 function openDb(name) {
   const db = new Dexie(name)
@@ -33,10 +44,15 @@ function openDb(name) {
         else if (e.actionId === 'exercise' && e.type === 'tap') Object.assign(e, { type: 'sized', size: 'average', updatedAt: at })
       })
     })
+  // Spec 4: goal plans. Only adds tables; the log stays as it is.
+  db.version(3)
+    .stores({ actions: 'id, order', entries: 'id, actionId, start', planVersions: '++id', planSwitches: '++id' })
+    .upgrade(seedPlans)
   // Runs once, when a database is first created.
   db.on('populate', (tx) => {
     const at = new Date().toISOString()
     tx.table('actions').bulkAdd(DEFAULT_ACTIONS.map((def, order) => defaultAction(def, order, at)))
+    seedPlans(tx)
   })
   return db
 }
@@ -71,8 +87,10 @@ export async function loadSandbox(entries) {
 }
 
 export async function exportAll() {
-  const [actions, entries] = await Promise.all([db.actions.toArray(), db.entries.toArray()])
-  return { exportedAt: new Date().toISOString(), sandbox: inSandbox(), actions, entries }
+  const [actions, entries, planVersions, planSwitches] = await Promise.all(
+    [db.actions, db.entries, db.planVersions, db.planSwitches].map((t) => t.toArray()),
+  )
+  return { exportedAt: new Date().toISOString(), sandbox: inSandbox(), actions, entries, planVersions, planSwitches }
 }
 
 // randomUUID only exists on https and localhost; the fallback covers testing over a local network.
@@ -146,3 +164,98 @@ export function createAction({ name, emoji, type, scoring = null }) {
 export const updateAction = (id, { name, emoji, scoring = null }) => db.actions.update(id, { name, emoji, scoring })
 // Soft delete, so old entries still resolve.
 export const deleteAction = (id) => db.actions.update(id, { deletedAt: now() })
+
+// ---------- Output ----------
+
+const outputEntry = (action, planId, { start, end = null, quantity = null }) => {
+  const at = now()
+  return {
+    id: newId(), kind: 'output', actionId: action.id, planId, name: action.name, emoji: action.emoji, type: action.type,
+    start, end, size: null, quantity, voided: false, voidedAt: null, createdAt: at, updatedAt: at,
+  }
+}
+
+/** Logs `quantity` stacks of a counted action, or starts a time based one (ends it if it's running). */
+export function logOutput(action, planId, quantity = null) {
+  return db.transaction('rw', db.entries, async () => {
+    if (action.type === 'timed') {
+      const running = await db.entries.where('actionId').equals(action.id).filter((e) => e.end === null && !e.voided).first()
+      if (running) return endEntry(running)
+    }
+    const entry = outputEntry(action, planId, { start: now(), quantity: action.type === 'counted' ? quantity : null })
+    await db.entries.add(entry)
+    return {
+      message: `${entry.emoji} ${entry.name} ${entry.type === 'timed' ? 'started' : `×${quantity} logged`}`,
+      undo: () => db.entries.delete(entry.id),
+    }
+  })
+}
+
+/** Debug: an entry at any time. `start` and `end` are ISO. */
+export const addOutput = (action, planId, fields) => db.entries.add(outputEntry(action, planId, fields))
+
+/** Applies `change` to a copy of the plans and saves it as a new version. */
+const editPlans = (change) =>
+  db.transaction('rw', db.planVersions, async () => {
+    const last = await db.planVersions.orderBy('id').last()
+    const plans = structuredClone(last.plans)
+    change(plans)
+    await db.planVersions.add({ at: now(), plans })
+  })
+const editPlan = (id, change) => editPlans((plans) => change(plans.find((p) => p.id === id)))
+
+export async function createPlan({ title, description }) {
+  const id = newId()
+  await editPlans((plans) => plans.push({ id, title, description, weightMode: 'equal', deletedAt: null, actions: [] }))
+  return id
+}
+export const updatePlan = (id, changes) => editPlan(id, (p) => Object.assign(p, changes))
+
+/** Saves an output action into a plan, new or not. `weight` moves its slider, the others follow. */
+export const saveOutputAction = (planId, { weight, ...fields }) =>
+  editPlan(planId, (p) => {
+    let i = p.actions.findIndex((a) => a.id === fields.id)
+    if (i < 0) {
+      p.actions = withAction(p.actions, { ...fields, id: newId() })
+      i = p.actions.length - 1
+    } else Object.assign(p.actions[i], fields)
+    if (weight != null) linkWeights(shares(p.actions, 'custom'), i, weight).forEach((w, j) => (p.actions[j].weight = w))
+  })
+export const deleteOutputAction = (planId, id) => editPlan(planId, (p) => (p.actions = p.actions.filter((a) => a.id !== id)))
+export const saveWeights = (planId, weightMode, weights) =>
+  editPlan(planId, (p) => {
+    p.weightMode = weightMode
+    p.actions.forEach((a) => (a.weight = weights[a.id] ?? a.weight))
+  })
+
+/**
+ * Makes a plan active. `mode` 'now': from this output day, and `voidIds` (today's entries, for a reset)
+ * stay in the log without counting. 'next': from the next output day. `after` is when today started.
+ */
+export function switchPlan({ planId, title, mode, after, voidIds = [] }) {
+  return db.transaction('rw', db.entries, db.planSwitches, async () => {
+    const at = now()
+    const before = (await db.entries.bulkGet(voidIds)).filter(Boolean)
+    for (const e of before) {
+      await db.entries.update(e.id, { voided: true, voidedAt: at, updatedAt: at, ...(e.type === 'timed' && e.end === null && { end: at }) })
+    }
+    const id = await db.planSwitches.add({ at, planId, mode, after: new Date(after).toISOString() })
+    return {
+      message: mode === 'next' ? `${title} starts next output day` : `Plan: ${title}`,
+      undo: () =>
+        db.transaction('rw', db.entries, db.planSwitches, async () => {
+          await db.planSwitches.delete(id)
+          for (const e of before) await db.entries.update(e.id, { voided: false, voidedAt: null, end: e.end, updatedAt: now() })
+        }),
+    }
+  })
+}
+
+/**
+ * Deletes a plan (soft, so past days still resolve). If it was active, today keeps it when something is
+ * already logged and `replacement` takes over next output day; otherwise it takes over now.
+ */
+export async function deletePlan(id, replacement) {
+  await updatePlan(id, { deletedAt: now() })
+  if (replacement) await switchPlan(replacement)
+}

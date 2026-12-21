@@ -71,7 +71,7 @@ export default function LogSheet({ actions, runningIds, onLog, onCheck, onClose 
   }
 
   return (
-    <Sheet key="log" title="Log action" onClose={onClose}>
+    <Sheet key="log" title="Log power" onClose={onClose}>
       <div className="grid">
         {actions.map((action) => (
           <Tile

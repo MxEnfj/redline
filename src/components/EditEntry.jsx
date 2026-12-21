@@ -1,17 +1,22 @@
 import { useState } from 'react'
 import { deleteEntry, saveEntry } from '../db'
 import { sizesFor, checkTimes, fromInput, toInput } from '../format'
+import { explainOutput } from '../explain'
 import { hasPart2 } from '../mood'
+import { isOutput } from '../output'
 import DeleteButton from './DeleteButton'
 import ExplainSheet from './ExplainSheet'
+import { Stepper } from './Fields'
 import { Part1, Part2 } from './MoodFields'
 import Sheet from './Sheet'
 
-export default function EditEntry({ entry, action, onClose }) {
+/** `output`: the score of every output day, for output entries. */
+export default function EditEntry({ entry, action, output, onClose }) {
   const [explaining, setExplaining] = useState(false)
   const [start, setStart] = useState(toInput(entry.start))
   const [end, setEnd] = useState(toInput(entry.end))
   const [size, setSize] = useState(entry.size)
+  const [quantity, setQuantity] = useState(entry.quantity)
   const [answers, setAnswers] = useState(entry.answers ?? {})
   const [error, setError] = useState(null)
   const max = toInput(new Date().toISOString())
@@ -23,12 +28,19 @@ export default function EditEntry({ entry, action, onClose }) {
       end: entry.type === 'timed' ? fromInput(end, entry.end) : null,
       size,
       ...(entry.type === 'check' && { answers }),
+      ...(entry.type === 'counted' && { quantity: Number(quantity) }),
     }
     const problem = checkTimes({ type: entry.type, wasRunning: entry.end === null, ...changes })
     if (problem) return setError(problem)
+    if (entry.type === 'counted' && !(Number.isInteger(changes.quantity) && changes.quantity >= 1)) return setError('Use a whole number, 1 or more.')
     await saveEntry(entry.id, changes)
     onClose()
   }
+
+  const day = isOutput(entry) && output?.days.find((d) => d.entries.some((e) => e.id === entry.id))
+  const sections = isOutput(entry)
+    ? explainOutput(entry, day && day.plan?.id === entry.planId && day.rows.find((r) => r.action.id === entry.actionId), output?.gains[entry.id])
+    : undefined
 
   return (
     <Sheet
@@ -36,7 +48,7 @@ export default function EditEntry({ entry, action, onClose }) {
       onClose={onClose}
       extra={<button type="button" className="round-btn" aria-label="How this action is scored" onClick={() => setExplaining(true)}>?</button>}
     >
-      {explaining && <ExplainSheet action={action} onClose={() => setExplaining(false)} />}
+      {explaining && <ExplainSheet action={isOutput(entry) ? { emoji: entry.emoji, name: entry.name } : action} sections={sections} onClose={() => setExplaining(false)} />}
       <form className="form" noValidate onSubmit={save}>
         <label className="field">
           <span>Start</span>
@@ -48,6 +60,7 @@ export default function EditEntry({ entry, action, onClose }) {
             <input type="datetime-local" value={end} max={max} onChange={(e) => { setEnd(e.target.value); setError(null) }} />
           </label>
         )}
+        {entry.type === 'counted' && <Stepper label="How many" value={quantity} min={1} onChange={(v) => { setQuantity(v); setError(null) }} />}
         {entry.type === 'sized' && (
           <fieldset className="field">
             <legend>Size</legend>

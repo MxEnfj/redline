@@ -1,6 +1,6 @@
 // How each action is scored, in plain words, for the "?" pop-up.
 import { CAUSE_OPTIONS, CLEAR_OPTIONS, SCORING } from './engine'
-import { signedNum, span } from './format'
+import { gainPct, signedNum, span } from './format'
 
 const signed = (v) => (v > 0 ? `+${v}` : `${v}`)
 const forMins = (m) => (m ? `for ${span(m)}` : 'for no time')
@@ -113,4 +113,22 @@ function custom(action) {
 export function explain(action) {
   if (!action) return [['Unknown', ['This entry has no action to describe.']]]
   return action.isDefault ? DEFAULTS[action.id] ?? [] : custom(action)
+}
+
+/** The same for an output entry. `row` is its action's line in that day's score, `gain` what the entry added. */
+export function explainOutput(entry, row, gain) {
+  if (gain?.voided) return [['Reset', ["You restarted that day under another plan, so this entry stays in the log but doesn't count."]]]
+  if (!row) return [['Not counted', ["This action isn't part of that day's plan, or it was off that weekday."]]]
+  const { action, weight, perStack, avg, max, done, mins } = row
+  const timed = action.type === 'timed'
+  const today = `${done} stack${done === 1 ? '' : 's'}${timed ? ` from ${mins ? span(mins) : '0m'}` : ''} that day.`
+  return [
+    ...(action.description ? [['About', [action.description]]] : []),
+    ['Action Score', [
+      `Weight: ${Math.round(weight)}% of the day's plan.`,
+      `${gainPct(perStack)} per ${timed ? `full ${span(action.stackMins)}` : 'stack'}. ${avg} makes the full ${Math.round(weight)}%.`,
+      `Counts up to ${max}, worth ${gainPct(max * perStack)}. More is logged but earns nothing.`,
+    ]],
+    ['So far', [today, ...(timed ? ['Sessions add up over the day. The one that completes a block shows its gain.'] : [])]],
+  ]
 }

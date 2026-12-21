@@ -104,3 +104,6 @@ export function checkTimes({ type, start, end, wasRunning }, now = Date.now()) {
   if (Date.parse(end) <= Date.parse(start)) return 'End must be after start.'
   return null
 }
+
+/** "+17%", a gain in Action Score. Below 1 it keeps a decimal, so a small gain never reads as none. */
+export const gainPct = (v) => `+${v > 0 && v < 0.5 ? v.toFixed(1) : Math.round(v)}%`
