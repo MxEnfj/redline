@@ -444,6 +444,10 @@ function effectParts(st, m) {
   return parts
 }
 
+/** One step's effect on Power: the clock is subtracted straight, everything else bends. */
+export const applyStep = (power, step, K) => (step.clock ? Math.min(100, Math.max(0, power + step.value)) : bend(power, step.value, K))
+export const byArrival = (a, b) => a.at - b.at || a.i - b.i
+
 function powerAt(st, m, K) {
   const timers = timerParts(st, m)
   const effects = effectParts(st, m)
@@ -456,13 +460,13 @@ function powerAt(st, m, K) {
   // Everything active, in the order it arrived; ties go to timers and effects before the clock.
   const steps = [...timers, ...effects]
     .filter((p) => p.value)
-    .map((p, i) => ({ ...p, i }))
+    .map((p, i) => ({ ...p, i, at: p.at ?? m }))
   if (clock) steps.push({ key: 'clock', emoji: '🕒', name: 'Body clock', value: clock, at: st.clockSince, clock: true, i: Infinity })
-  steps.sort((a, b) => (a.at ?? m) - (b.at ?? m) || a.i - b.i)
+  steps.sort(byArrival)
   let power = st.day.peak
   for (const step of steps) {
     step.before = power
-    power = step.clock ? Math.min(100, Math.max(0, power + step.value)) : bend(power, step.value, K)
+    power = applyStep(power, step, K)
     step.after = power
   }
   const E = [...timers, ...effects].reduce((sum, p) => sum + p.value, 0)
@@ -500,17 +504,22 @@ function step(st, m, list, K) {
 
 /**
  * Carries a finished replay forward through minute `until`, without touching it. `events` maps a minute
- * to what happens then; with none, nothing new is logged. Returns the Power per minute and the new state.
+ * to what happens then; with none, nothing new is logged. Returns the Power and
+ * the steps behind it per minute, and the new state.
  */
 export function simulate(from, { until, events = {}, K = DEFAULT_K }) {
   const st = structuredClone(from)
   const curve = []
+  const steps = []
   for (let m = st.m; m <= until; m++) {
     const at = step(st, m, events[m], K)
-    if (at) curve.push([m, at.power])
+    if (at) {
+      curve.push([m, at.power])
+      steps.push([m, at.steps])
+    }
   }
   st.m = Math.max(st.m, until + 1)
-  return { state: st, curve }
+  return { state: st, curve, steps }
 }
 
 /**

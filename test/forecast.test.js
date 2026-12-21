@@ -133,3 +133,34 @@ test('thresholds and forced conditions', () => {
 test('nothing logged at all', () => {
   for (const time of ['04:00', '09:00', '14:00', '23:30']) cast([], at(0, time))
 })
+
+const sum = (lines) => lines.reduce((s, l) => s + l.points, 0)
+const allWhys = (f) => [f.window?.why, f.window?.stop?.why, ...f.troughs.map((t) => t.why)].filter(Boolean)
+
+test('every breakdown adds up to the change on its card', () => {
+  const day = [night9(), coffee('08:30'), meal('09:00', 'average'), log('work', 'timed', at(0, '09:30'), at(0, '12:30')), log('distraction', 'timed', at(0, '12:30'), at(0, '14:00')),
+    coffee('14:10'), meal('14:20', 'big'), log('exercise', 'sized', at(0, '15:00'), null, { size: 'average' }), log('distraction', 'timed', at(0, '18:00'))]
+  for (let h = 9; h < 26; h++) {
+    const f = cast(day, at(0, `${h}:10`))
+    for (const w of allWhys(f)) assert.equal(sum(w.lines), w.net)
+    assert.equal(f.window.why.net, powerAt(f, f.window.why.to) - f.power)
+    if (f.window.warn && f.window.kind === 'down') assert.equal(f.window.why.net, -f.window.drop)
+    if (f.window.stop?.kind === 'up') assert.equal(f.window.stop.why.net, f.window.stop.to - f.power)
+    f.troughs.forEach((t) => assert.equal(t.why.net, -t.drop))
+    assert.equal(f.morning.why.start.peak + sum(f.morning.why.lines), f.morning.power)
+  }
+})
+
+test('the breakdown names what moves Power, strongest first', () => {
+  const f = cast([night9(), meal('12:00', 'average'), coffee('19:00'), meal('20:30', 'big')], at(0, '20:45'))
+  const [a, b] = f.window.why.lines
+  assert.equal(a.id, 'clock')
+  assert.equal(b.name, 'Coffee wearing off')
+  assert.equal(b.at, minute(0, '22:00'))
+  assert.ok(Math.abs(a.points) >= Math.abs(b.points))
+  const d = cast([night9(), meal('10:00'), log('distraction', 'timed', at(0, '10:00'))], at(0, '11:00'))
+  assert.equal(d.window.why.lines[0].name, 'Distraction piling up')
+  assert.equal(d.window.stop.why.lines[0].name, 'Distraction draining')
+  assert.ok(d.window.stop.why.lines[0].points > 0)
+  assert.deepEqual(cast([night9(), meal('12:00')], at(0, '12:30')).window.why.lines, [])
+})

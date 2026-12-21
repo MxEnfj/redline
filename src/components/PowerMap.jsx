@@ -1,20 +1,54 @@
 import { useEffect, useRef } from 'react'
-import { clock, signedNum } from '../format'
+import { clock, signedNum, span } from '../format'
 import ForecastChart from './ForecastChart'
 
 const RECOVERY = { stop: 'until you stop', sleep: 'until you sleep', eat: 'until you eat' }
 const recoveryText = (r) => (r.type === 'clock' ? `back by ${clock(r.at)}` : RECOVERY[r.type])
 
-function Line({ warn, label, children, detail }) {
+const Points = ({ value }) => <b className={`map-num${value < 0 ? ' neg' : ''}`}>{signedNum(value)}</b>
+
+/** A card row that opens to show what moves Power, strongest first, and how it adds up. */
+function Row({ className = '', why, children }) {
   return (
-    <li className={`map-line${warn ? ' warn' : ''}`}>
+    <li>
+      <details className="why">
+        <summary className={`map-line ${className}`}>
+          {children}
+          <span className="why-hint">Why?<i aria-hidden="true">›</i></span>
+        </summary>
+        <ul className="why-list">
+          {why.start && (
+            <li><span>😴</span><span>{span(why.start.sleepMins)} of sleep</span><b className="map-num">{why.start.peak}</b></li>
+          )}
+          {why.lines.map((c) => (
+            <li key={c.id}>
+              <span>{c.emoji}</span>
+              <span>{c.name}{c.at && <i className="muted"> {c.gradual ? 'by' : 'at'} {clock(c.at)}</i>}</span>
+              <Points value={c.points} />
+            </li>
+          ))}
+          {!why.start && !why.lines.length && <li className="muted">Nothing changes your Power in this stretch.</li>}
+          <li className="why-net">
+            <span />
+            <span>{why.start ? 'Power' : `Net by ${clock(why.to)}`}</span>
+            {why.start ? <b className="map-num">{why.total}</b> : <Points value={why.net} />}
+          </li>
+        </ul>
+      </details>
+    </li>
+  )
+}
+
+function Line({ warn, label, children, detail, why }) {
+  return (
+    <Row className={warn ? 'warn' : ''} why={why}>
       <span className="map-mark" role="img" aria-label={warn ? 'Warning' : 'Fine'}>{warn ? '!' : '✓'}</span>
       <span className="map-text">
         {label && <span className="map-label">{label}</span>}
         <span className="map-main">{children}</span>
         {detail && <span className="muted map-detail">{detail}</span>}
       </span>
-    </li>
+    </Row>
   )
 }
 
@@ -31,15 +65,15 @@ function Next({ w }) {
   if (w.stop) {
     return (
       <>
-        <Line warn={w.warn} label="Keep going" detail={w.recovery && recoveryText(w.recovery)}><Change d={w} /></Line>
-        <Line warn={w.stop.warn} label="Stop now">
+        <Line warn={w.warn} label="Keep going" why={w.why} detail={w.recovery && recoveryText(w.recovery)}><Change d={w} /></Line>
+        <Line warn={w.stop.warn} label="Stop now" why={w.stop.why}>
           {w.stop.kind === 'up' ? <>back to <Num>{w.stop.to}</Num> by <Num>{clock(w.stop.by)}</Num></> : <Change d={w.stop} />}
         </Line>
       </>
     )
   }
-  if (!w.warn || w.kind !== 'down') return <Line warn={w.warn}><Num>{w.average}</Num> {span}</Line>
-  return <Line warn detail={w.recovery && recoveryText(w.recovery)}><Change d={w} /></Line>
+  if (!w.warn || w.kind !== 'down') return <Line warn={w.warn} why={w.why}><Num>{w.average}</Num> {span}</Line>
+  return <Line warn why={w.why} detail={w.recovery && recoveryText(w.recovery)}><Change d={w} /></Line>
 }
 
 /** Full screen: the forecast chart, the two fixed checks and later troughs. */
@@ -74,7 +108,7 @@ export default function PowerMap({ f, windowMins, sleepLabel, onClose }) {
           <section>
             <h3>Tomorrow morning</h3>
             <ul className="map-card">
-              <Line warn={f.morning.warn}>
+              <Line warn={f.morning.warn} why={f.morning.why}>
                 <Num>{f.morning.power}</Num> at <Num>{clock(f.morning.at)}</Num>
                 {f.morning.warn && <> (<Num>{signedNum(f.morning.gap)}</Num> vs baseline)</>}
               </Line>
@@ -87,11 +121,11 @@ export default function PowerMap({ f, windowMins, sleepLabel, onClose }) {
             <h3>Other troughs</h3>
             <ul className="map-card">
               {f.troughs.map((t) => (
-                <li className="map-line trough" key={t.start}>
+                <Row className="trough" key={t.start} why={t.why}>
                   <Num>{clock(t.start)}</Num>
                   <Num>{signedNum(-t.drop)}</Num>
                   <span className="muted">{recoveryText(t.recovery)}</span>
-                </li>
+                </Row>
               ))}
             </ul>
           </section>

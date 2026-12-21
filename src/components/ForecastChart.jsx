@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { clock } from '../format'
+import { ACT_LINE } from '../scores'
 
 const W = 360
 const H = 220
 const PAD = { l: 28, r: 36, t: 14, b: 22 }
 
-/** Forecast Power from now to sleep time. Silver line, warned drops in red, the baseline splitting ACT from REST. */
+/** Forecast Power from now to sleep time. Silver line, warned drops in red, a fixed ACT / REST line, the baseline dotted. */
 export default function ForecastChart({ f }) {
   const [hover, setHover] = useState(null)
   const { curve, baseline, red } = f
@@ -34,7 +35,7 @@ export default function ForecastChart({ f }) {
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label={`Forecast Power from ${f.power} now to ${curve.at(-1)[1]} at ${clock(t1)}. Power baseline ${baseline}.`}
+        aria-label={`Forecast Power from ${f.power} now to ${curve.at(-1)[1]} at ${clock(t1)}. Act above ${ACT_LINE}, rest below. Power baseline ${baseline}.`}
         onPointerMove={pick}
         onPointerDown={pick}
         onPointerLeave={() => setHover(null)}
@@ -49,9 +50,10 @@ export default function ForecastChart({ f }) {
           <text key={m} x={x(m)} y={H - 7} className="f-axis" textAnchor="middle">{clock(m)}</text>
         ))}
 
-        <line x1={PAD.l} x2={W - PAD.r + 4} y1={y(baseline)} y2={y(baseline)} className="f-baseline" />
-        <text x={W - PAD.r + 5} y={y(baseline) - 9} className="f-zone">ACT</text>
-        <text x={W - PAD.r + 5} y={y(baseline) + 9} className="f-zone rest">REST</text>
+        <line x1={PAD.l} x2={W - PAD.r} y1={y(baseline)} y2={y(baseline)} className="f-baseline" />
+        <line x1={PAD.l} x2={W - PAD.r + 4} y1={y(ACT_LINE)} y2={y(ACT_LINE)} className="f-act" />
+        <text x={W - PAD.r + 5} y={y(ACT_LINE) - 9} className="f-zone">ACT</text>
+        <text x={W - PAD.r + 5} y={y(ACT_LINE) + 9} className="f-zone rest">REST</text>
 
         <path d={path(curve)} className="c-line" />
         {red && <path d={path(curve.slice(red[0] - t0, red[1] - t0 + 1))} className="c-line f-red" />}
@@ -69,6 +71,7 @@ export default function ForecastChart({ f }) {
         </text>
       </svg>
       <figcaption className="muted small">
+        <span className="f-key"><i />Power baseline {baseline}</span>
         {at ? `${clock(at[0])} · Power ${at[1]}` : 'If you log nothing more. Touch the chart to read a minute.'}
       </figcaption>
     </figure>

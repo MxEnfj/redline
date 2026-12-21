@@ -1,5 +1,6 @@
 // The forecaster: the scoring engine replayed forward from now, assuming nothing new gets logged.
-import { MINUTE, simulate } from './engine.js'
+import { DEFAULT_K, MINUTE, simulate } from './engine.js'
+import { whyChange, whyLevel } from './why.js'
 
 /** Every number to tune in one place. The debug menu edits a copy of it, in memory. */
 export const FORECAST = {
@@ -41,15 +42,18 @@ function morning(state, { bedM, wakeM, asleep, running, K }) {
   at(state.m, asleep ? running.map(endOf) : [])
   if (!asleep) at(Math.max(bedM, state.m), [...running.map(endOf), { kind: 'sleepStart' }])
   at(wakeM, Array.from({ length: asleep ? state.sleeping : 1 }, () => ({ kind: 'sleepEnd', z: { s: bedM, e: wakeM } })))
-  const { curve } = simulate(state, { until: wakeM + 60, events, K })
-  return curve.length ? { at: wakeM + 60, power: Math.round(curve.at(-1)[1]) } : null
+  const { curve, steps, state: awake } = simulate(state, { until: wakeM + 60, events, K })
+  if (!curve.length) return null
+  const power = Math.round(curve.at(-1)[1])
+  const { peak, sleepMins } = awake.day
+  return { at: wakeM + 60, power, why: { start: { sleepMins, peak }, lines: whyLevel({ peak, steps: steps.at(-1)[1], power }), total: power } }
 }
 
 /**
  * `result` comes from runEngine. `force` overrides the three conditions for testing (true, false or null).
  * Minutes are absolute (ms / 60000); Power values are the rounded ones shown on screen.
  */
-export function forecast({ result, baseline, K, config = FORECAST, force = [] }) {
+export function forecast({ result, baseline, K = DEFAULT_K, config = FORECAST, force = [] }) {
   const { nowM, resume, running } = result
   const c = config
   const base = Math.round(baseline)
@@ -81,6 +85,12 @@ export function forecast({ result, baseline, K, config = FORECAST, force = [] })
   const p0 = Math.round(result.breakdown.power)
   const main = simulate(resume, { until: endM, K })
   const curve = [[nowM, p0], ...rounded(main.curve)]
+  const mainSteps = [[nowM, result.breakdown.steps], ...main.steps]
+  /** What moves Power between two minutes of a forecast that starts now. */
+  const why = (points, steps, from, to) => {
+    const net = points[to - nowM][1] - points[from - nowM][1]
+    return { lines: whyChange({ peak: result.breakdown.peak, K, minutes: steps.slice(from - nowM, to - nowM + 1), net }), net, from, to }
+  }
   const windowEnd = Math.min(nowM + c.windowMins, endM)
   const upTo = (points, m) => points.slice(0, m - nowM + 1)
   // The forecast already nets gains against losses, so its lowest point is the biggest net drop.
@@ -118,11 +128,14 @@ export function forecast({ result, baseline, K, config = FORECAST, force = [] })
   const inWindow = upTo(curve, windowEnd)
   const window = { end: windowEnd, warn, clipped: windowEnd < nowM + c.windowMins, ...withRecovery(describe(inWindow, true)), stop: null }
   const timers = others.filter(stoppable)
+  // The breakdown covers the change the card shows; a calm card gets the whole window.
+  const shown = (d) => (d.kind === 'flat' ? windowEnd : d.by)
+  window.why = why(curve, mainSteps, nowM, (warn && window.kind === 'down') || timers.length ? shown(window) : windowEnd)
   if (timers.length) {
     const stopped = simulate(resume, { until: windowEnd, events: { [resume.m]: timers.map(endOf) }, K })
     const points = [[nowM, p0], ...rounded(stopped.curve)]
     const stop = describe(points, false)
-    window.stop = { ...stop, warn: stop.kind === 'down' && (fires(points, 60, c.hourDrop) || fires(points, c.windowMins, c.windowDrop)) }
+    window.stop = { ...stop, why: why(points, [[nowM, result.breakdown.steps], ...stopped.steps], nowM, shown(stop)), warn: stop.kind === 'down' && (fires(points, 60, c.hourDrop) || fires(points, c.windowMins, c.windowDrop)) }
   }
 
   // The part of the line drawn in red: from the last minute before the fall to its lowest point.
@@ -147,7 +160,7 @@ export function forecast({ result, baseline, K, config = FORECAST, force = [] })
     for (; j < curve.length && curve[j][1] < high[1] - c.recoverWithin; j++) if (curve[j][1] < low[1]) low = curve[j]
     if (low[0] > windowEnd && !(second && m <= windowEnd)) {
       const start = high[0] + 1
-      troughs.push({ start, drop: high[1] - low[1], low: low[1], lowAt: low[0], recovery: recovery(high[1], start, low[0]) })
+      troughs.push({ start, drop: high[1] - low[1], low: low[1], lowAt: low[0], recovery: recovery(high[1], start, low[0]), why: why(curve, mainSteps, high[0], low[0]) })
     }
     i = after = j
   }
