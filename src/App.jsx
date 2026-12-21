@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, endEntry, exportAll, inSandbox, loadSandbox, loadSandboxHistory, logAction, logOutput, saveCheck, setSandbox, switchPlan, wipeSandbox } from './db'
+import {
+  applyProtocolChanges, db, endEntry, endSnooze, exportAll, forceExit, inSandbox, loadSandbox, loadSandboxHistory, logAction, logOutput, saveCheck,
+  setProtocolOn, setSandbox, snoozeInstance, startProtocol, switchPlan, wipeSandbox,
+} from './db'
 import { DEFAULT_K, clearSnapshots, runEngine } from './engine'
 import { buildFixture, fixtureStats } from './fixtures'
 import { fakeHistory } from './fake'
@@ -9,6 +12,7 @@ import { dayKey, minuteLabel, shortDate, time } from './format'
 import { buildHistory } from './history'
 import { useNow, useTween } from './hooks'
 import { runOutput } from './output'
+import { activeViews, evaluateProtocols } from './protocols'
 import { derive } from './scores'
 import DebugPanel from './components/DebugPanel'
 import EditEntry from './components/EditEntry'
@@ -21,6 +25,8 @@ import MoodCheck from './components/MoodCheck'
 import OutputSheet from './components/OutputSheet'
 import PowerMap from './components/PowerMap'
 import PowerMapButton from './components/PowerMapButton'
+import ProtocolCards from './components/ProtocolCard'
+import ProtocolsScreen from './components/ProtocolsScreen'
 import { Screens, TabBar } from './components/Tabs'
 
 const DEBUG_START = {
@@ -93,6 +99,8 @@ function App({ debug, setDebug, remount }) {
   const entries = useLiveQuery(() => db.entries.orderBy('start').reverse().toArray())
   const versions = useLiveQuery(() => db.planVersions.orderBy('id').toArray())
   const switches = useLiveQuery(() => db.planSwitches.orderBy('id').toArray())
+  const protocols = useLiveQuery(() => db.protocols.orderBy('order').toArray())
+  const instances = useLiveQuery(() => db.protocolInstances.toArray())
   const actions = allActions?.filter((a) => !a.deletedAt)
 
   const now = useNow(60000)
@@ -144,6 +152,40 @@ function App({ debug, setDebug, remount }) {
     [result, scores.baseline, debug.K, debug.forecast, debug.force],
   )
   const asleep = !!result?.asleep && !o.livePower.on
+
+  // Protocols read what the app shows (overrides included) at the engine's minute.
+  const actionsById = useMemo(
+    () => allActions && output && new Map([...allActions, ...output.plans.flatMap((p) => p.actions), ...(output.today.plan?.actions ?? [])].map((a) => [a.id, a])),
+    [allActions, output],
+  )
+  const effectKinds = (result?.effects ?? []).map((e) => e.kind).join()
+  const pctx = useMemo(
+    () => entries && output && result && actionsById && {
+      now: minute * 60000, livePower: scores.livePower, avgPower: scores.avgPower, baseline: scores.baseline, actionScore: scores.actionScore,
+      effects: new Set(effectKinds ? effectKinds.split(',') : []), entries, todayStart: output.today.start, plan: output.today.plan, actionsById,
+    },
+    [entries, output, result, actionsById, minute, scores.livePower, scores.avgPower, scores.baseline, scores.actionScore, effectKinds],
+  )
+  const protocolState = useMemo(
+    () => pctx && protocols && instances && evaluateProtocols({ protocols, instances, ctx: pctx }),
+    [pctx, protocols, instances],
+  )
+  const activeProtocols = protocolState ? activeViews(protocolState.views) : []
+  // Stores what the evaluation decided. The writes check themselves, so a second run on stale data is harmless.
+  const applying = useRef(false)
+  useEffect(() => {
+    if (!protocolState?.changes.length || applying.current) return
+    applying.current = true
+    // Stamped when applied, so a log made earlier in the same minute stays before the activation.
+    const at = protocolAt()
+    applyProtocolChanges(protocolState.changes.map((c) => ({ ...c, at })))
+      .catch(console.error)
+      .finally(() => (applying.current = false))
+  }, [protocolState])
+  // The engine's time to the millisecond (Time travel included).
+  function protocolAt() {
+    return new Date(Date.now() + debug.travel).toISOString()
+  }
   const runningIds = new Set(entries?.filter((e) => e.type === 'timed' && e.end === null && !e.voided).map((e) => e.actionId))
   const checkDue = entries && !entries.some((e) => e.type === 'check' && Date.now() - Date.parse(e.start) < DAY)
   // Recovery mode: a Sleep or Nap timer is running. Everything red turns cyan and logging waits.
@@ -244,7 +286,9 @@ function App({ debug, setDebug, remount }) {
 
         <Columns scores={scores} potential={potential} intro={result ? intro : 0} />
 
-        {!status.red && checkDue ? (
+        {activeProtocols.length > 0 ? (
+          <ProtocolCards views={activeProtocols} ctx={pctx} onSnooze={(instance, hours, title) => record(() => snoozeInstance(instance, hours, protocolAt(), title))} />
+        ) : !status.red && checkDue ? (
           <button type="button" className="status status-button" disabled={recovery} onClick={() => setChecking(true)}>
             Mood check <span className="muted">· none in the last 24 hours</span>
           </button>
@@ -271,14 +315,42 @@ function App({ debug, setDebug, remount }) {
             {entries && result && output && <HistoryScreen history={history} jump={debug.jump} />}
           </div>
         </div>
+        <div className="scroll">
+          <div className={`protocols-screen${debug.open ? ' debugging' : ''}`}>
+            <Header now={engineNow} debug={debug} />
+            {protocolState && actions && (
+              <ProtocolsScreen
+                views={protocolState.views}
+                actions={actions}
+                plans={output.plans}
+                plan={output.today.plan}
+                ctx={pctx}
+                onToggle={(p, on) => record(async () => {
+                  await setProtocolOn(p.id, on, protocolAt())
+                  return { message: `${p.title} ${on ? 'on' : 'off'}` }
+                })}
+                onStart={(p) => record(async () => {
+                  await startProtocol(p.id, protocolAt())
+                  return { message: `${p.title} started` }
+                })}
+              />
+            )}
+          </div>
+        </div>
       </Screens>
-      {debug.open && result && output && (
+      {debug.open && result && output && protocolState && (
         <div className="bottom over-tabs">
           {toaster}
           <DebugPanel
             result={result}
             cast={cast}
             output={output}
+            protocols={{
+              views: protocolState?.views ?? [],
+              onForce: (p) => record(async () => { await startProtocol(p.id, protocolAt(), 'forced'); return { message: `${p.title} forced on` } }),
+              onExit: (i) => forceExit(i.id, protocolAt()),
+              onEndSnooze: (i) => endSnooze(i.id, protocolAt()),
+            }}
             onOpenSandbox={openSandbox}
             onSwitchPlan={(options) => record(() => switchPlan(options))}
             engineNow={engineNow}
@@ -294,7 +366,7 @@ function App({ debug, setDebug, remount }) {
           />
         </div>
       )}
-      <TabBar tab={debug.tab} onTab={setTab} />
+      <TabBar tab={debug.tab} onTab={setTab} dot={activeProtocols.length > 0} />
 
       {logging && actions && (
         <LogSheet

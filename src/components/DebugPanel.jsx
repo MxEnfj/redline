@@ -5,6 +5,7 @@ import { CHART } from '../history'
 import { clock, minuteLabel, minutesLeft, shortDate, time, toInput } from '../format'
 import Curve from './Curve'
 import OutputDebug from './OutputDebug'
+import ProtocolDebug from './ProtocolDebug'
 
 const SLIDERS = [
   ['livePower', 'Live Power', 100],
@@ -136,7 +137,7 @@ function Forecast({ cast, debug, set, setDebug, travelTo }) {
   )
 }
 
-export default function DebugPanel({ result, cast, output, onOpenSandbox, onSwitchPlan, engineNow, debug, setDebug, onLoadFixture, onLoadFake, onExitSandbox, onWipeSandbox, onExport, sandboxStats, onClose }) {
+export default function DebugPanel({ result, cast, output, protocols, onOpenSandbox, onSwitchPlan, engineNow, debug, setDebug, onLoadFixture, onLoadFake, onExitSandbox, onWipeSandbox, onExport, sandboxStats, onClose }) {
   const [pick, setPick] = useState('')
   const set = (changes) => setDebug((d) => ({ ...d, ...changes }))
   const setOverride = (key, changes) => set({ overrides: { ...debug.overrides, [key]: { ...debug.overrides[key], ...changes } } })
@@ -165,6 +166,11 @@ export default function DebugPanel({ result, cast, output, onOpenSandbox, onSwit
             output={output} engineNow={engineNow} sandbox={debug.sandbox} weekday={debug.weekday}
             onWeekday={(weekday) => set({ weekday })} onSandbox={onOpenSandbox} onSwitch={onSwitchPlan}
           />
+        </Section>
+
+        <Section title="Protocols">
+          <p className="small muted">Live, at the engine's time (Time travel moves it). Overrides feed the conditions too.</p>
+          <ProtocolDebug {...protocols} />
         </Section>
 
         <Section title="Overrides">

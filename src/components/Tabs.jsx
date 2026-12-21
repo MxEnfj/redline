@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { ProtocolIcon } from './Icons'
 
 const HomeIcon = () => (
   <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
@@ -22,14 +23,20 @@ const HistoryIcon = () => (
   </svg>
 )
 
-const TABS = [['Home', HomeIcon], ['History', HistoryIcon]]
+const ProtocolsIcon = () => <ProtocolIcon size={27} />
 
-export function TabBar({ tab, onTab }) {
+const TABS = [['Home', HomeIcon], ['History', HistoryIcon], ['Protocols', ProtocolsIcon]]
+
+/** `dot`: a protocol is active, shown on the Protocols tab. */
+export function TabBar({ tab, onTab, dot }) {
   return (
     <nav className="tab-bar" aria-label="Screens">
       {TABS.map(([name, Icon], i) => (
-        <button type="button" key={name} aria-label={name} aria-current={tab === i ? 'page' : undefined} onClick={() => onTab(i)}>
-          <Icon />
+        <button type="button" key={name} aria-label={i === 2 && dot ? `${name}, active now` : name} aria-current={tab === i ? 'page' : undefined} onClick={() => onTab(i)}>
+          <span className="tab-icon">
+            <Icon />
+            {i === 2 && dot && <i className="tab-dot" />}
+          </span>
         </button>
       ))}
     </nav>
@@ -70,7 +77,7 @@ export function Screens({ tab, onTab, children }) {
       onPointerDown={(e) => {
         swiped.current = false
         drag.current = null
-        if (e.button !== 0 || !e.isPrimary || e.target.closest('.plot, input, select, textarea')) return
+        if (e.button !== 0 || !e.isPrimary || e.target.closest('.plot, input, select, textarea, .drag-handle')) return
         drag.current = { x: e.clientX, y: e.clientY, t: e.timeStamp, on: false }
       }}
       onPointerMove={(e) => {

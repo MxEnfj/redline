@@ -1,5 +1,6 @@
 import Dexie from 'dexie'
 import { defaultPlans, linkWeights, shares, withAction } from './output'
+import { defaultProtocol } from './protocols'
 
 const DEFAULT_ACTIONS = [
   ['mood-check', '🙂', 'Mood check', 'check'],
@@ -27,6 +28,9 @@ const seedPlans = (tx) => {
   ])
 }
 
+/** Spec 6: the one protocol template, switched off. */
+const seedProtocols = (tx) => tx.table('protocols').add({ ...defaultProtocol(), createdAt: new Date().toISOString() })
+
 function openDb(name) {
   const db = new Dexie(name)
   db.version(1).stores({ actions: 'id, order', entries: 'id, actionId, start' })
@@ -48,11 +52,19 @@ function openDb(name) {
   db.version(3)
     .stores({ actions: 'id, order', entries: 'id, actionId, start', planVersions: '++id', planSwitches: '++id' })
     .upgrade(seedPlans)
+  // Spec 6: protocols and their instances. Which steps are done is never stored.
+  db.version(4)
+    .stores({
+      actions: 'id, order', entries: 'id, actionId, start', planVersions: '++id', planSwitches: '++id',
+      protocols: 'id, order', protocolInstances: '++id, protocolId',
+    })
+    .upgrade(seedProtocols)
   // Runs once, when a database is first created.
   db.on('populate', (tx) => {
     const at = new Date().toISOString()
     tx.table('actions').bulkAdd(DEFAULT_ACTIONS.map((def, order) => defaultAction(def, order, at)))
     seedPlans(tx)
+    seedProtocols(tx)
   })
   return db
 }
@@ -80,8 +92,8 @@ export async function wipeSandbox() {
 /** Replaces the sandbox log with `entries`. Only ever touches the sandbox database. */
 export async function loadSandbox(entries) {
   setSandbox(true)
-  await sandboxDb.transaction('rw', sandboxDb.entries, async () => {
-    await sandboxDb.entries.clear()
+  await sandboxDb.transaction('rw', sandboxDb.entries, sandboxDb.protocolInstances, async () => {
+    await Promise.all([sandboxDb.entries.clear(), sandboxDb.protocolInstances.clear()])
     await sandboxDb.entries.bulkAdd(entries)
   })
 }
@@ -89,18 +101,18 @@ export async function loadSandbox(entries) {
 /** Replaces everything in the sandbox but its actions: log and plan history (debug). */
 export async function loadSandboxHistory({ entries, planVersions, planSwitches }) {
   setSandbox(true)
-  const { entries: log, planVersions: versions, planSwitches: switches } = sandboxDb
-  await sandboxDb.transaction('rw', log, versions, switches, async () => {
-    await Promise.all([log.clear(), versions.clear(), switches.clear()])
+  const { entries: log, planVersions: versions, planSwitches: switches, protocolInstances: instances } = sandboxDb
+  await sandboxDb.transaction('rw', log, versions, switches, instances, async () => {
+    await Promise.all([log.clear(), versions.clear(), switches.clear(), instances.clear()])
     await Promise.all([log.bulkAdd(entries), versions.bulkAdd(planVersions), switches.bulkAdd(planSwitches)])
   })
 }
 
 export async function exportAll() {
-  const [actions, entries, planVersions, planSwitches] = await Promise.all(
-    [db.actions, db.entries, db.planVersions, db.planSwitches].map((t) => t.toArray()),
+  const [actions, entries, planVersions, planSwitches, protocols, protocolInstances] = await Promise.all(
+    [db.actions, db.entries, db.planVersions, db.planSwitches, db.protocols, db.protocolInstances].map((t) => t.toArray()),
   )
-  return { exportedAt: new Date().toISOString(), sandbox: inSandbox(), actions, entries, planVersions, planSwitches }
+  return { exportedAt: new Date().toISOString(), sandbox: inSandbox(), actions, entries, planVersions, planSwitches, protocols, protocolInstances }
 }
 
 // randomUUID only exists on https and localhost; the fallback covers testing over a local network.
@@ -269,3 +281,80 @@ export async function deletePlan(id, replacement) {
   await updatePlan(id, { deletedAt: now() })
   if (replacement) await switchPlan(replacement)
 }
+
+// ---------- Protocols ----------
+// Times come from the caller (the engine's now), so the debug time override drives protocols too.
+
+const isOpen = (i) => i.status !== 'exited'
+const openInstance = (protocolId) => db.protocolInstances.where('protocolId').equals(protocolId).filter(isOpen).first()
+
+export function createProtocol(fields) {
+  return db.transaction('rw', db.protocols, async () => {
+    const last = await db.protocols.orderBy('order').last()
+    const id = newId()
+    await db.protocols.add({ ...fields, id, order: (last?.order ?? -1) + 1, createdAt: now() })
+    return id
+  })
+}
+
+/** Saves an edit. A running instance picks it up straight away, since its steps are read from here. */
+export const saveProtocol = ({ id, ...fields }) => db.protocols.update(id, fields)
+
+export const deleteProtocol = (id) =>
+  db.transaction('rw', db.protocols, db.protocolInstances, async () => {
+    await db.protocolInstances.where('protocolId').equals(id).delete()
+    await db.protocols.delete(id)
+  })
+
+const exitInstance = (id, at, reason) =>
+  db.protocolInstances.where('id').equals(id).filter(isOpen).modify({ status: 'exited', exitedAt: at, reason, snoozeUntil: null })
+
+/** Off is the only full stop: it also ends the active instance. */
+export const setProtocolOn = (id, on, at) =>
+  db.transaction('rw', db.protocols, db.protocolInstances, async () => {
+    await db.protocols.update(id, { on })
+    if (!on) {
+      const open = await openInstance(id)
+      if (open) await exitInstance(open.id, at, 'Turned off')
+    }
+  })
+
+/** "Start now": activates whatever the conditions, or brings back a snoozed one. Never while switched off. */
+export const startProtocol = (protocolId, at, how = 'manual') =>
+  db.transaction('rw', db.protocols, db.protocolInstances, async () => {
+    const p = await db.protocols.get(protocolId)
+    if (!p?.on) return
+    const open = await openInstance(protocolId)
+    if (open?.status === 'snoozed') return db.protocolInstances.update(open.id, { status: 'active', snoozeUntil: null })
+    if (!open) await db.protocolInstances.add({ protocolId, activatedAt: at, how, fired: [], status: 'active', snoozeUntil: null, exitedAt: null, reason: null, rearmedAt: null })
+  })
+
+export async function snoozeInstance(instance, hours, at, title) {
+  const until = new Date(Date.parse(at) + hours * 3600000).toISOString()
+  await db.protocolInstances.update(instance.id, { status: 'snoozed', snoozeUntil: until })
+  return {
+    message: `${title} snoozed for ${hours === 24 ? '1d' : `${hours}h`}`,
+    undo: () => db.protocolInstances.where('id').equals(instance.id).filter((i) => i.status === 'snoozed').modify({ status: 'active', snoozeUntil: null }),
+  }
+}
+
+/** Debug: end a snooze now. The engine then resumes or exits it, as it would have. */
+export const endSnooze = (id, at) => db.protocolInstances.where('id').equals(id).filter((i) => i.status === 'snoozed').modify({ snoozeUntil: at })
+export const forceExit = (id, at) => exitInstance(id, at, 'Forced exit (debug)')
+
+/**
+ * Stores what evaluateProtocols decided. Each change checks it still applies, so running this twice on
+ * the same data never makes two instances.
+ */
+export const applyProtocolChanges = (changes) =>
+  db.transaction('rw', db.protocols, db.protocolInstances, async () => {
+    for (const c of changes) {
+      if (c.type === 'activate') {
+        const p = await db.protocols.get(c.protocolId)
+        if (!p?.on || (await openInstance(c.protocolId))) continue
+        await db.protocolInstances.add({ protocolId: c.protocolId, activatedAt: c.at, how: 'trigger', fired: c.fired, status: 'active', snoozeUntil: null, exitedAt: null, reason: null, rearmedAt: null })
+      } else if (c.type === 'exit') await exitInstance(c.id, c.at, c.reason)
+      else if (c.type === 'resume') await db.protocolInstances.where('id').equals(c.id).filter((i) => i.status === 'snoozed').modify({ status: 'active', snoozeUntil: null })
+      else if (c.type === 'rearm') await db.protocolInstances.where('id').equals(c.id).filter((i) => i.status === 'exited' && !i.rearmedAt).modify({ rearmedAt: c.at })
+    }
+  })
