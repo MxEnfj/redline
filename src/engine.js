@@ -22,10 +22,13 @@ export const SCORING = {
 const PEAKS = [[540, 85], [510, 75], [480, 65], [450, 55], [420, 50], [390, 45], [360, 40]]
 export const peakFor = (sleepMins) => (PEAKS.find(([d]) => sleepMins >= d) ?? [0, 30])[1]
 
+// However small its share gets, a score always moves Power by at least this much, short of 0 and 100.
+const MIN_MOVE = 1
+
 /** Buffs shrink near 100, debuffs near 0. */
 export function bend(peak, E, K) {
-  if (E > 0) return peak + ((100 - peak) * E) / (E + K)
-  if (E < 0) return peak + (peak * E) / (-E + K)
+  if (E > 0) return Math.min(100, peak + Math.max(MIN_MOVE, ((100 - peak) * E) / (E + K)))
+  if (E < 0) return Math.max(0, peak - Math.max(MIN_MOVE, (peak * E) / (E - K)))
   return peak
 }
 

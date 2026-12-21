@@ -112,6 +112,21 @@ test('the bend', () => {
   assert.equal(bend(30, -20, 40), 20)
 })
 
+test('a score always moves Power by at least 1, up to the ends of the scale', () => {
+  assert.equal(bend(98, 10, 40), 99) // its share would be 0.4
+  assert.equal(bend(3, -10, 40), 2) // its share would be 0.6
+  assert.equal(bend(20, -1, 40), 19)
+  assert.equal(bend(99.5, 10, 40), 100)
+  assert.equal(bend(0.4, -5, 40), 0)
+  assert.equal(bend(100, 10, 40), 100)
+  assert.equal(bend(0, -10, 40), 0)
+  assert.equal(bend(85, 0, 40), 85)
+  for (const E of [1, 4, 10, 30]) for (let p = 0; p <= 99; p++) {
+    assert.ok(bend(p, E, 40) - p >= 1 - 1e-9)
+    assert.ok(100 - p - bend(100 - p, -E, 40) >= 1 - 1e-9)
+  }
+})
+
 test('the clock arrives last at night', () => {
   const e = [night9(), log('coffee', 'tap', at(0, '23:30')), log('exercise', 'sized', at(0, '22:00'), null, { size: 'average' })]
   assert.ok(run(e, at(1, '02:10')).livePower <= 5)
