@@ -559,6 +559,8 @@ html.recovery .map-badge { color: var(--bg); }
 .h-sleep { fill: rgb(0 0 0 / .32); }
 .h-live { stroke: var(--red); stroke-width: 2; stroke-linejoin: round; }
 .h-avg { stroke: var(--red); stroke-width: 1; }
+/* Average Power's own area, in the gauge's faded red, lifted a little for the lighter card. Output is drawn over it. */
+.plot path.h-avg-area { fill: color-mix(in srgb, var(--red) 19%, var(--card)); }
 .h-base { stroke: var(--h-gray); stroke-width: 1.8; stroke-dasharray: 0 4.5; stroke-linecap: round; }
 .h-base.main { stroke: #c0c4cc; stroke-width: 4.2; stroke-dasharray: 0 7; }
 .h-base-back { stroke: var(--card); stroke-width: 8; stroke-linejoin: round; stroke-linecap: round; }

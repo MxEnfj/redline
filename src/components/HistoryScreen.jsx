@@ -13,6 +13,8 @@ const yFor = (top) => (v) => BOTTOM - (Math.min(top, Math.max(0, v)) / top) * (B
 const y130 = yFor(CHART.top)
 const r1 = (v) => Math.round(v * 10) / 10
 const pointsPath = (points) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${r1(x)} ${r1(y)}`).join('')
+/** Closes a line of px points down to the bottom of the chart. */
+const areaPath = (points) => `${pointsPath(points)}L${r1(points.at(-1)[0])} ${BOTTOM}L${r1(points[0][0])} ${BOTTOM}Z`
 /** Splits a list where `value` is missing. */
 function runs(list, value) {
   const out = []
@@ -71,6 +73,7 @@ function OutputArea({ shapes, above }) {
       <clipPath id={id}><path d={above} /></clipPath>
       {shapes.map(([edge, area], i) => (
         <g key={i}>
+          <path className="h-out-back" d={area} />
           <path className="h-out" d={area} />
           <path className="h-out-edge" d={edge} />
           <g clipPath={`url(#${id})`}>
@@ -95,8 +98,7 @@ const DayDrawing = memo(function DayDrawing({ chart: c, width }) {
       line.push([x(m), y130(v)])
     }
     line.push([x(s.to), line.at(-1)[1]])
-    const edge = pointsPath(line)
-    return [edge, `${edge}L${r1(x(s.to))} ${BOTTOM}L${r1(line[0][0])} ${BOTTOM}Z`]
+    return [pointsPath(line), areaPath(line)]
   })
   const avgLine = c.avg.flat().map(([m, v]) => [x(m), v])
   const hours = []
@@ -106,6 +108,7 @@ const DayDrawing = memo(function DayDrawing({ chart: c, width }) {
   const base = c.baseline.flatMap(([m, v], i) => [[m, v], [c.baseline[i + 1]?.[0] ?? c.to, v]])
   return (
     <>
+      {c.avg.map((line) => <path key={line[0][0]} className="h-avg-area" d={areaPath(line.map(xy))} />)}
       {c.sleeps.map((z) => <rect key={z.s} className="h-sleep" x={x(z.s)} y={TOP} width={Math.max(1, x(z.e) - x(z.s))} height={BOTTOM - TOP} />)}
       <Grid ticks={TICKS} y={y130} width={width} />
       <OutputArea shapes={shapes} above={aboveLine(avgLine, y130)} />
@@ -206,17 +209,18 @@ const PowerDrawing = memo(function PowerDrawing({ rows, width }) {
   const indexed = rows.map((r, i) => ({ ...r, i }))
   // A day with no neighbours still gets a short piece of line.
   const line = (run, key) => (run.length > 1 ? run.map((r) => [x(r.i), r[key]]) : [[x(run[0].i) - 5, run[0][key]], [x(run[0].i) + 5, run[0][key]]])
-  const toPath = (points) => pointsPath(points.map(([px, v]) => [px, y130(v)]))
+  const toPx = (points) => points.map(([px, v]) => [px, y130(v)])
+  const toPath = (points) => pointsPath(toPx(points))
   const paths = (key) => runs(indexed, (r) => r[key]).map((run) => toPath(line(run, key)))
   const shapes = runs(indexed, (r) => r.score).map((run) => {
-    const points = line(run, 'score')
-    const edge = toPath(points)
-    return [edge, `${edge}L${r1(points.at(-1)[0])} ${BOTTOM}L${r1(points[0][0])} ${BOTTOM}Z`]
+    const points = toPx(line(run, 'score'))
+    return [pointsPath(points), areaPath(points)]
   })
   const averages = indexed.filter((r) => r.avg !== null)
   const above = averages.length ? aboveLine(line(averages, 'avg'), y130) : 'M0 0'
   return (
     <>
+      {runs(indexed, (r) => r.avg).map((run, i) => <path key={i} className="h-avg-area" d={areaPath(toPx(line(run, 'avg')))} />)}
       <Grid ticks={TICKS} y={y130} width={width} />
       <g className="h-quiet"><OutputArea shapes={shapes} above={above} /></g>
       {paths('avg').map((d, i) => <path key={i} className="h-avg" d={d} />)}
