@@ -1,15 +1,16 @@
 import { useState } from 'react'
-import { createAction, deleteAction, updateAction } from '../db'
+import { createAction, deleteAction, saveTuning, updateAction } from '../db'
 import { sizesFor } from '../format'
 import { useLongPress } from '../hooks'
 import { tileRate } from '../rates'
 import ActionForm from './ActionForm'
 import { TrashIcon } from './Icons'
 import Sheet from './Sheet'
+import TuningForm from './TuningForm'
 
 function Tile({ action, running, onTap, onEdit }) {
   const rate = tileRate(action)
-  const press = useLongPress(action.isDefault ? null : onEdit, { onTap })
+  const press = useLongPress(onEdit, { onTap })
   return (
     <button type="button" className="tile" {...press}>
       <span className="tile-emoji">{action.emoji}</span>
@@ -36,6 +37,15 @@ export default function LogSheet({ actions, runningIds, onLog, onCheck, onClose 
             <button type="button" key={s.id} className="btn" onClick={() => onLog(view.action, s.id)}>{s.label}</button>
           ))}
         </div>
+      </Sheet>
+    )
+  }
+
+  if (view.name === 'tuning') {
+    const { action } = view
+    return (
+      <Sheet key="log" title={`${action.emoji} ${action.name}`} onClose={onClose}>
+        <TuningForm action={action} onSave={async (tuning) => { await saveTuning(action.id, tuning); toGrid() }} />
       </Sheet>
     )
   }
@@ -79,7 +89,7 @@ export default function LogSheet({ actions, runningIds, onLog, onCheck, onClose 
             action={action}
             running={runningIds.has(action.id)}
             onTap={() => (action.type === 'check' ? onCheck() : action.type === 'sized' ? setView({ name: 'size', action }) : onLog(action))}
-            onEdit={() => setView({ name: 'form', action })}
+            onEdit={() => setView({ name: action.isDefault ? 'tuning' : 'form', action })}
           />
         ))}
         <button type="button" className="tile tile-new" onClick={() => setView({ name: 'form' })}>
@@ -87,6 +97,7 @@ export default function LogSheet({ actions, runningIds, onLog, onCheck, onClose 
           <span className="tile-name">New action</span>
         </button>
       </div>
+      <p className="muted small output-hint">Long press an action to change its numbers.</p>
     </Sheet>
   )
 }

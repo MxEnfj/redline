@@ -4,6 +4,19 @@ export const TrashIcon = () => (
   </svg>
 )
 
+export const GearIcon = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+    <path d="M10.2 3h3.6l.5 2.6 1.7.95 2.5-.9 1.8 3.1-2 1.75v2l2 1.75-1.8 3.1-2.5-.9-1.7.95-.5 2.6h-3.6l-.5-2.6-1.7-.95-2.5.9-1.8-3.1 2-1.75v-2l-2-1.75 1.8-3.1 2.5.9 1.7-.95Z" />
+    <circle cx="12" cy="11.5" r="2.8" />
+  </svg>
+)
+
+export const NoteIcon = () => (
+  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M19 11.5V6.5A2 2 0 0 0 17 4.5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h5M8 9h7M8 13h4M14 19.5l.6-2.6 4.6-4.6 2 2-4.6 4.6Z" />
+  </svg>
+)
+
 /**
  * The protocol mark: a solid black wrench in a white circle. Drawn, not the 🔧 emoji, so it looks the
  * same on every phone.

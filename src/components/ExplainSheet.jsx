@@ -12,7 +12,7 @@ export default function ExplainSheet({ action, sections = explain(action), onClo
             <ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>
           </section>
         ))}
-        {action?.isDefault === false && <p className="muted small">Written from this action's settings. Long press its tile in Log power to change them.</p>}
+        {action && 'isDefault' in action && <p className="muted small">Written from this action's settings. Long press its tile in Log power to change them.</p>}
       </div>
     </Sheet>
   )

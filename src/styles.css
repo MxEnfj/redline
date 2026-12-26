@@ -687,3 +687,84 @@ html.recovery .map-badge { color: var(--bg); }
 .dbg-protocol > * + * { margin-top: 6px; }
 .dbg-yes { color: var(--white); }
 .dbg-no { color: var(--muted); font-weight: 500; }
+
+/* Header gear, note button */
+.top-left { align-items: center; }
+.gear { display: grid; place-items: center; width: 44px; height: 44px; margin: -6px 0 -6px -11px; color: var(--muted); }
+.gear:active { color: var(--white); }
+.log-buttons { grid-template-columns: 1fr 1fr 54px; }
+.log-button.note { display: grid; place-items: center; background: var(--raise); border: 1px solid var(--line-strong); color: var(--white); }
+.log-button.note:active { background: var(--chip); }
+.log-button.note:disabled { color: var(--muted); }
+.note-row { min-width: 0; }
+.note-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 2px; font-size: 13px; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+.legend button { display: flex; align-items: center; gap: 5px; margin: -14px 0; padding: 14px 0; text-decoration: underline dotted; text-underline-offset: 3px; }
+
+/* Below minimum */
+.min-card { display: block; width: 100%; margin-top: 10px; padding: 11px 14px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; text-align: left; }
+.min-card:active { background: var(--press-soft); }
+.min-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.min-head b { font-weight: 600; white-space: nowrap; }
+.min-head span { text-align: right; }
+.min-list { display: flex; flex-direction: column; gap: 4px; margin-top: 7px; font-size: 14px; }
+.min-list > span { display: flex; align-items: baseline; gap: 8px; }
+.min-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.min-list b { font: 600 13px var(--digits); }
+.min-card.urgent { background: var(--red-fill); border-color: var(--red); }
+.min-card.urgent .min-head, .min-card.urgent .min-list b { color: var(--red-text); }
+.output-bar u { position: absolute; top: -2px; width: 2px; height: 8px; margin-left: -2px; background: var(--muted); }
+.output-bar u.short { background: var(--red); }
+.output-progress strong { font-weight: 600; color: var(--red-text); }
+
+/* Editing a default action's numbers */
+.tuning legend { margin-bottom: 7px; font-size: 14px; font-weight: 600; }
+.tuning-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.tuning-row.many { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tuning .hint { font-size: 12.5px; }
+.num-sign { margin-right: 3px; }
+.num-input i.num-sign { font-size: 16px; color: var(--silver); }
+
+/* Baseline sheet, settings */
+.base-days { margin-top: 16px; border-top: 1px solid var(--border); }
+.base-days li { display: flex; justify-content: space-between; padding: 9px 0; font-size: 14px; }
+.base-days li + li { border-top: 1px solid var(--border); }
+.base-days b { font: 600 14px var(--digits); }
+.base-days .muted b { font: 400 13px 'Inter Variable', sans-serif; }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 14px; font-weight: 500; }
+.setting i { display: block; margin-top: 2px; font-size: 12.5px; font-style: normal; font-weight: 400; }
+.setting input { flex: none; width: 138px; height: 46px; padding: 0 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; font-size: 16px; }
+
+/* Where the time went. Seven hues checked for colour blindness against the card, in this order around the pie. */
+.t-card { --t0: #338ced; --t1: #e76624; --t2: #00a888; --t3: #d28e05; --t4: #e24d8b; --t5: #0aac23; --t6: #9887ef; --t-other: #8b919c; --t-untracked: #4a4f58; --t-left: #262930; }
+html.recovery .t-card { --t-untracked: #465673; --t-left: #22304a; }
+.t-card .segmented { margin: 8px 2px 14px; }
+.t-card .segmented span { height: 34px; font-size: 13.5px; }
+.t-pie { display: block; width: min(68%, 240px); margin: 0 auto 14px; }
+.t-pie path, .t-pie circle { stroke: var(--card); stroke-width: 2; stroke-linejoin: round; cursor: pointer; transition: opacity .15s; }
+.t-pie .dim { opacity: .3; }
+.t-pie text { font-size: 17px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.t-0 { fill: var(--t0); background: var(--t0); } .t-1 { fill: var(--t1); background: var(--t1); } .t-2 { fill: var(--t2); background: var(--t2); }
+.t-3 { fill: var(--t3); background: var(--t3); } .t-4 { fill: var(--t4); background: var(--t4); } .t-5 { fill: var(--t5); background: var(--t5); }
+.t-6 { fill: var(--t6); background: var(--t6); } .t-other { fill: var(--t-other); background: var(--t-other); }
+.t-untracked { fill: var(--t-untracked); background: var(--t-untracked); } .t-left { fill: var(--t-left); background: var(--t-left); }
+.t-rows { padding: 0 2px; }
+.t-rows li { display: flex; align-items: center; gap: 8px; margin: 0 -6px; padding: 7px 6px; border-radius: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.t-rows li.on { background: var(--raise); }
+.t-key { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.t-key.t-left { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.t-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-usual { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.t-rows b { min-width: 58px; text-align: right; font-weight: 600; white-space: nowrap; }
+.t-pct { width: 34px; text-align: right; font-size: 12.5px; color: var(--muted); }
+.t-note { margin: 10px 2px 0; font-size: 12px; color: var(--muted); }
+.t-card h3 { margin: 18px 2px 2px; font-size: 13px; font-weight: 600; color: var(--silver); }
+.t-days > li + li { border-top: 1px solid var(--border); }
+.t-days > li > .t-rows { padding-bottom: 10px; }
+.t-day { display: block; width: 100%; padding: 11px 2px; text-align: left; }
+.t-day:active { opacity: .6; }
+.t-day-top { display: flex; align-items: baseline; gap: 10px; font-size: 14px; }
+.t-day-top b { font-weight: 500; }
+.t-day-top .muted { margin-left: auto; font-size: 12.5px; }
+.t-day-top .chevron { margin-left: 0; }
+.t-bar { display: flex; gap: 2px; height: 8px; margin-top: 8px; border-radius: 4px; overflow: hidden; }
+.t-bar i { flex: 0 1 0; min-width: 0; }

@@ -8,6 +8,7 @@ import DeleteButton from './DeleteButton'
 import ExplainSheet from './ExplainSheet'
 import { Stepper } from './Fields'
 import { Part1, Part2 } from './MoodFields'
+import { NoteFields, cleanNote } from './NoteSheet'
 import Sheet from './Sheet'
 
 /** `output`: the score of every output day, for output entries. */
@@ -18,8 +19,11 @@ export default function EditEntry({ entry, action, output, onClose }) {
   const [size, setSize] = useState(entry.size)
   const [quantity, setQuantity] = useState(entry.quantity)
   const [answers, setAnswers] = useState(entry.answers ?? {})
+  const [note, setNote] = useState({ title: entry.title ?? '', text: entry.text ?? '' })
   const [error, setError] = useState(null)
   const max = toInput(new Date().toISOString())
+
+  const isNote = entry.type === 'note'
 
   const save = async (e) => {
     e.preventDefault()
@@ -29,10 +33,12 @@ export default function EditEntry({ entry, action, output, onClose }) {
       size,
       ...(entry.type === 'check' && { answers }),
       ...(entry.type === 'counted' && { quantity: Number(quantity) }),
+      ...(isNote && cleanNote(note)),
     }
     const problem = checkTimes({ type: entry.type, wasRunning: entry.end === null, ...changes })
     if (problem) return setError(problem)
     if (entry.type === 'counted' && !(Number.isInteger(changes.quantity) && changes.quantity >= 1)) return setError('Use a whole number, 1 or more.')
+    if (isNote && !changes.title && !changes.text) return setError('Write a title or a description.')
     await saveEntry(entry.id, changes)
     onClose()
   }
@@ -46,12 +52,13 @@ export default function EditEntry({ entry, action, output, onClose }) {
     <Sheet
       title={`${entry.emoji} ${entry.name}`}
       onClose={onClose}
-      extra={<button type="button" className="round-btn" aria-label="How this action is scored" onClick={() => setExplaining(true)}>?</button>}
+      extra={!isNote && <button type="button" className="round-btn" aria-label="How this action is scored" onClick={() => setExplaining(true)}>?</button>}
     >
       {explaining && <ExplainSheet action={isOutput(entry) ? { emoji: entry.emoji, name: entry.name } : action} sections={sections} onClose={() => setExplaining(false)} />}
       <form className="form" noValidate onSubmit={save}>
+        {isNote && <NoteFields note={note} onChange={(v) => { setNote(v); setError(null) }} />}
         <label className="field">
-          <span>Start</span>
+          <span>{isNote ? 'When' : 'Start'}</span>
           <input type="datetime-local" value={start} max={max} onChange={(e) => { setStart(e.target.value); setError(null) }} />
         </label>
         {entry.type === 'timed' && (

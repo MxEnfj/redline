@@ -95,6 +95,18 @@ function CheckRow({ entry, mod, onEdit }) {
   )
 }
 
+function NoteRow({ entry, onEdit }) {
+  return (
+    <button type="button" className="row" onClick={() => onEdit(entry)}>
+      <span className="row-emoji">{entry.emoji}</span>
+      <span className="note-row">
+        <span className="row-name">{entry.name}</span> <span className="muted">· {time(entry.start)}</span>
+        {entry.text && <span className="note-text">{entry.text}</span>}
+      </span>
+    </button>
+  )
+}
+
 /** `entries` comes newest first. */
 export default function History({ entries, mods = {}, gains = {}, onEdit, onEnd }) {
   const now = useNow(60000)
@@ -119,7 +131,7 @@ export default function History({ entries, mods = {}, gains = {}, onEdit, onEnd 
           <ul>
             {day.entries.map((e) => (
               <li key={e.id}>
-                {e.type === 'check' ? <CheckRow entry={e} mod={mods[e.id]} onEdit={onEdit} /> : (
+                {e.type === 'note' ? <NoteRow entry={e} onEdit={onEdit} /> : e.type === 'check' ? <CheckRow entry={e} mod={mods[e.id]} onEdit={onEdit} /> : (
                 <button type="button" className={`row${e.voided ? ' voided' : ''}`} onClick={() => onEdit(e)}>
                   <span className="row-emoji">{e.emoji}</span>
                   <span><span className="row-name">{e.name}</span> <span className="muted">· {details(e)}</span></span>

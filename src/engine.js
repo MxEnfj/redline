@@ -6,21 +6,38 @@ export const MINUTE = 60000
 export const DEFAULT_K = 40
 
 /**
- * The numbers behind the default actions. The engine, the log sheet tiles and the "?" pop-up all read
- * these, so changing one here changes it everywhere.
+ * The numbers behind the default actions, as shipped. Each action can carry its own changes in `tuning`
+ * (long press its tile); `tuningOf` puts the two together. The engine, the log sheet tiles and the "?"
+ * pop-up all read the result. Durations are minutes.
  */
 export const SCORING = {
+  sleep: { h9: 85, h85: 75, h8: 65, h75: 55, h7: 50, h65: 45, h6: 40, under: 30, debtStep: -4, debtMax: -35 },
   coffee: { first: 10, later: 5, mins: 180, crash: -5, crashMins: 120 },
   nap: { step: 5, every: 10, max: 15, mins: 240 },
-  journaling: { boost: 5, mins: 1440 },
+  journaling: { boost: 5, mins: 1440, loadPerDay: -1, loadMax: -15 },
   work: { perHour: -5, freshMins: 180, latePerHour: -10, recoverPerHour: 20 },
-  distraction: { step: -5, every: 15, startsAt: 30, max: 30, cap: 105 },
+  distraction: { step: -5, every: 15, startsAt: 30, max: -30 },
+  meal: {
+    hungryAfter: 480, high: -10, mild: -5, quietFrom: 240, quietTo: 600, // no hunger from the clock between 04:00 and 10:00
+    relief: 5, reliefMins: 60, average: -5, averageMins: 60, big: -10, bigMins: 120,
+  },
+  exercise: {
+    small: 4, smallMins: 60, smallMax: 10, average: 15, averageMins: 480, averageSore: -10, averageSoreMins: 1440,
+    big: 20, bigMins: 240, bigSore1: -30, bigSore2: -15, bigSore3: -5,
+  },
+  'mood-check': { mins: 180, emotion: -2 },
+}
+export const scoringOf = (action) => ({ ...SCORING[action.id], ...action.tuning })
+/** Every default action's numbers, with the changes made to them. */
+export const tuningOf = (actions) => {
+  const tuned = new Map(actions.map((a) => [a.id, a.tuning]))
+  return Object.fromEntries(Object.entries(SCORING).map(([id, base]) => [id, { ...base, ...tuned.get(id) }]))
 }
 
 // ---------- Pure rules ----------
 
-const PEAKS = [[540, 85], [510, 75], [480, 65], [450, 55], [420, 50], [390, 45], [360, 40]]
-export const peakFor = (sleepMins) => (PEAKS.find(([d]) => sleepMins >= d) ?? [0, 30])[1]
+const PEAKS = [[540, 'h9'], [510, 'h85'], [480, 'h8'], [450, 'h75'], [420, 'h7'], [390, 'h65'], [360, 'h6']]
+export const peakFor = (sleepMins, t = SCORING.sleep) => t[(PEAKS.find(([d]) => sleepMins >= d) ?? [0, 'under'])[1]]
 
 // However small its share gets, a score always moves Power by at least this much, short of 0 and 100.
 const MIN_MOVE = 1
@@ -48,10 +65,16 @@ export function clockOffset(m, wakeM) {
 export const stacksAfterSleep = (stacks, d) =>
   clampStacks(d < 480 ? stacks + Math.floor((480 - d) / 30) : stacks - Math.floor((d - 480) / 30))
 const clampStacks = (s) => Math.min(20, Math.max(0, s))
-export const sleepDebtValue = (stacks) => -Math.min(35, 4 * Math.floor(stacks / 2))
-export const distractedValue = (counter) => {
-  const { step, every, startsAt, max } = SCORING.distraction
-  return counter < startsAt ? 0 : Math.max(-max, step * (Math.floor((counter - startsAt) / every) + 1))
+export const sleepDebtValue = (stacks, t = SCORING.sleep) => Math.max(t.debtMax, t.debtStep * Math.floor(stacks / 2)) || 0
+export const distractedValue = (counter, t = SCORING.distraction) =>
+  counter < t.startsAt ? 0 : Math.max(t.max, t.step * (Math.floor((counter - t.startsAt) / t.every) + 1))
+/** Where the distraction counter stops: the first point that gives the full penalty. */
+export const distractionCap = (t = SCORING.distraction) => t.startsAt + (t.step ? t.every * Math.max(0, Math.ceil(t.max / t.step) - 1) : 0)
+/** The hours when hunger never comes from the clock. The same time twice turns them off. */
+const inQuietHours = (m, { quietFrom, quietTo }) => {
+  if (quietFrom === quietTo) return false
+  const at = minuteOfDay(m)
+  return quietFrom < quietTo ? at >= quietFrom && at < quietTo : at >= quietFrom || at < quietTo
 }
 
 // ---------- Names shown in the app ----------
@@ -144,22 +167,25 @@ const fnv = (str, h = 2166136261) => {
   return h >>> 0
 }
 
-/** The average of the last 28 full days, or 50 until there are 7. */
+/**
+ * The average of the last 28 full days. Until there are 7, each missing one counts as 50, so it moves
+ * from the first day on without one odd day swinging it.
+ */
+export const BASELINE = { days: 28, atLeast: 7, start: 50 }
 function baselineOf(days) {
-  const last = days.slice(-28)
-  return last.length >= 7 ? last.reduce((s, d) => s + d.avg, 0) / last.length : 50
+  const last = days.slice(-BASELINE.days)
+  const missing = Math.max(0, BASELINE.atLeast - last.length)
+  return (last.reduce((s, d) => s + d.avg, 0) + missing * BASELINE.start) / (last.length + missing)
 }
 
 // ---------- The replay ----------
 
-const SIZE_FULL = { average: [-5, 60], big: [-10, 120] }
-
 // The entry whose event is being applied, so every timer and effect knows what caused it.
 let causingEntry = null
 
-function newState(m, firstM) {
+function newState(m, firstM, tune) {
   return {
-    m, sleeping: 0, napping: 0, working: 0, distracting: 0, customTimed: {},
+    m, tune, sleeping: 0, napping: 0, working: 0, distracting: 0, customTimed: {},
     day: null, days: [], lastPower: null,
     stacks: 0, napRemoved: 0, coffees: 0, hungerClock: m, mentalRef: firstM,
     counter: 0, F: 0, workMins: 0,
@@ -234,13 +260,15 @@ function applyCheck(st, a, m) {
   for (const k of EMOTIONS) if (st.emotions[k]?.source === 'check') delete st.emotions[k]
   if (st.hungry?.source === 'check') st.hungry = null
   const sliders = [a.q1, a.q2, a.q3, a.q4, a.q5, a.q6 < 0 ? 0 : a.q6, a.q7]
+  const { mins, emotion } = st.tune['mood-check']
+  const until = m + mins
   const pooled = sliders.reduce((sum, v) => sum + (Number(v) || 0), 0) + (a.emotion === 'happy' ? 2 : 0)
-  if (pooled) setTimer(st, { group: 'mood', emoji: '🙂', name: 'Mood', segs: [{ from: m, to: m + 180, value: pooled }] })
-  if (a.q6 < 0) st.emotions.upset = { value: a.q6, until: m + 180, source: 'check', at: m, entry: causingEntry }
-  if (['tired', 'sad', 'mad'].includes(a.emotion)) st.emotions[a.emotion] = { value: -2, until: m + 180, source: 'check', at: m, entry: causingEntry }
+  if (pooled) setTimer(st, { group: 'mood', emoji: '🙂', name: 'Mood', segs: [{ from: m, to: until, value: pooled }] })
+  if (a.q6 < 0) st.emotions.upset = { value: a.q6, until, source: 'check', at: m, entry: causingEntry }
+  if (['tired', 'sad', 'mad'].includes(a.emotion)) st.emotions[a.emotion] = { value: emotion, until, source: 'check', at: m, entry: causingEntry }
   if (st.hungry?.level !== 'high') {
-    if (a.q9 === -1) st.hungry = { level: 'mild', source: 'check', until: m + 180, at: m, entry: causingEntry }
-    if (a.q9 === -2) st.hungry = { level: 'high', source: 'check', until: m + 180, at: m, entry: causingEntry }
+    if (a.q9 === -1) st.hungry = { level: 'mild', source: 'check', until, at: m, entry: causingEntry }
+    if (a.q9 === -2) st.hungry = { level: 'high', source: 'check', until, at: m, entry: causingEntry }
   }
 }
 
@@ -264,10 +292,12 @@ function applyEvent(st, ev, m) {
       const d = ev.z.e - ev.z.s
       st.stacks = stacksAfterSleep(st.stacks, d)
       st.lastSleep = ev.z.id ?? null
-      st.day = { wake: m, sleepMins: d, estimated: !!ev.z.estimated, peak: peakFor(d), sum: 0, n: 0, max: null, min: null, curve: [], trace: [] }
+      st.day = { wake: m, sleepMins: d, estimated: !!ev.z.estimated, peak: peakFor(d, st.tune.sleep), sum: 0, n: 0, max: null, min: null, curve: [], trace: [] }
       st.coffees = 0
       st.napRemoved = 0
+      // A new day starts the hunger clock again, and last night's hunger doesn't carry over.
       st.hungerClock = m
+      if (st.hungry?.source === 'time') st.hungry = null
       return
     }
     case 'start':
@@ -284,7 +314,7 @@ function applyEvent(st, ev, m) {
       const mins = m - ev.s
       if (id === 'nap') {
         st.napping--
-        const { step, every, max, mins: lasts } = SCORING.nap
+        const { step, every, max, mins: lasts } = st.tune.nap
         const boost = Math.min(max, step * Math.floor(mins / every))
         if (boost) setTimer(st, { group: 'napped', emoji: '💤', name: 'Napped', segs: [{ from: m, to: m + lasts, value: boost }] })
         const removed = Math.min(Math.floor(mins / 20), 2 - st.napRemoved)
@@ -296,7 +326,7 @@ function applyEvent(st, ev, m) {
       } else if (id === 'work') st.working--
       else if (id === 'distraction') st.distracting--
       else if (id === 'journaling') {
-        setTimer(st, { group: 'journaled', emoji: '📓', name: 'Journaled', segs: [{ from: m, to: m + SCORING.journaling.mins, value: SCORING.journaling.boost }] })
+        setTimer(st, { group: 'journaled', emoji: '📓', name: 'Journaled', segs: [{ from: m, to: m + st.tune.journaling.mins, value: st.tune.journaling.boost }] })
         st.mentalRef = m
         for (const k of ['upset', 'mad', 'sad']) delete st.emotions[k]
       } else if (st.customTimed[ev.entry.id]) {
@@ -319,35 +349,42 @@ function applyEvent(st, ev, m) {
     case 'instant': {
       const { entry } = ev
       if (id === 'coffee') {
-        const c = SCORING.coffee
+        const c = st.tune.coffee
         const value = ++st.coffees === 1 ? c.first : c.later
         setTimer(st, {
           group: 'coffee', emoji: '☕', name: 'Caffeinated',
           segs: [{ from: m, to: m + c.mins, value }, { from: m + c.mins, to: m + c.mins + c.crashMins, value: c.crash, name: 'Crash' }],
         })
       } else if (id === 'meal') {
+        const t = st.tune.meal
         st.hungerClock = m
         if (st.hungry && (st.hungry.level === 'mild' || entry.size !== 'low')) {
           st.hungry = null
-          setTimer(st, { group: 'relief', emoji: '🍽️', name: 'Relief', segs: [{ from: m, to: m + 60, value: 5 }] })
+          setTimer(st, { group: 'relief', emoji: '🍽️', name: 'Relief', segs: [{ from: m, to: m + t.reliefMins, value: t.relief }] })
         }
-        const full = SIZE_FULL[entry.size]
-        if (full) setTimer(st, { group: 'full', emoji: '🍽️', name: 'Full', segs: [{ from: m, to: m + full[1], value: full[0] }] })
+        if (entry.size === 'average' || entry.size === 'big') {
+          setTimer(st, { group: 'full', emoji: '🍽️', name: 'Full', segs: [{ from: m, to: m + t[`${entry.size}Mins`], value: t[entry.size] }] })
+        }
       } else if (id === 'exercise') {
+        const t = st.tune.exercise
         if (entry.size === 'small') {
-          setTimer(st, { group: 'small', emoji: '💪', name: 'Pumped · small', segs: [{ from: m, to: m + 60, value: 4 }] }, { stack: true })
+          setTimer(st, { group: 'small', emoji: '💪', name: 'Pumped · small', segs: [{ from: m, to: m + t.smallMins, value: t.small }] }, { stack: true })
         } else {
           dropGroups(st, 'chain', 'small')
           const D = 1440
+          const sore = m + t.bigMins + 480 // 8 hours of nothing in between
           const segs = entry.size === 'big'
             ? [
-                { from: m, to: m + 240, value: 20 },
-                { from: m + 240, to: m + 720, value: 0 },
-                { from: m + 720, to: m + 720 + D, value: -30, name: 'Sore' },
-                { from: m + 720 + D, to: m + 720 + 2 * D, value: -15, name: 'Sore' },
-                { from: m + 720 + 2 * D, to: m + 720 + 3 * D, value: -5, name: 'Sore' },
+                { from: m, to: m + t.bigMins, value: t.big },
+                { from: m + t.bigMins, to: sore, value: 0 },
+                { from: sore, to: sore + D, value: t.bigSore1, name: 'Sore' },
+                { from: sore + D, to: sore + 2 * D, value: t.bigSore2, name: 'Sore' },
+                { from: sore + 2 * D, to: sore + 3 * D, value: t.bigSore3, name: 'Sore' },
               ]
-            : [{ from: m, to: m + 480, value: 15 }, { from: m + 480, to: m + 480 + D, value: -10, name: 'Sore' }]
+            : [
+                { from: m, to: m + t.averageMins, value: t.average },
+                { from: m + t.averageMins, to: m + t.averageMins + t.averageSoreMins, value: t.averageSore, name: 'Sore' },
+              ]
           setTimer(st, { group: 'chain', emoji: '🏋️', name: `Pumped · ${entry.size}`, segs })
         }
       } else if (entry.type === 'check') {
@@ -363,23 +400,25 @@ function tick(st, m) {
   for (const k of EMOTIONS) if (st.emotions[k] && st.emotions[k].until <= m) delete st.emotions[k]
   if (st.hungry?.until !== undefined && st.hungry.until <= m) st.hungry = null
   st.timers = st.timers.filter((t) => t.segs.at(-1).to > m)
-  if (!st.sleeping && st.day && st.hungry?.level !== 'high' && m - Math.max(st.hungerClock, st.day.wake) >= 480) {
+  const { meal, distraction, work } = st.tune
+  if (st.hungry?.source === 'time' && inQuietHours(m, meal)) st.hungry = null
+  if (!st.sleeping && st.day && st.hungry?.level !== 'high' && m - Math.max(st.hungerClock, st.day.wake) >= meal.hungryAfter && !inQuietHours(m, meal)) {
     st.hungry = { level: 'high', source: 'time', at: m }
   }
 
   const resting = st.sleeping > 0 || st.napping > 0
-  if (st.distracting > 0) st.counter = Math.min(SCORING.distraction.cap, st.counter + 1)
+  if (st.distracting > 0) st.counter = Math.min(distractionCap(distraction), st.counter + 1)
   else st.counter = Math.max(0, st.counter - (resting ? 2.25 : 0.75))
 
   if (st.working > 0) {
     st.workMins++
-    st.F += (st.workMins <= SCORING.work.freshMins ? SCORING.work.perHour : SCORING.work.latePerHour) / 60
+    st.F += (st.workMins <= work.freshMins ? work.perHour : work.latePerHour) / 60
   } else {
-    const rate = (SCORING.work.recoverPerHour / 60) * (resting ? 2 : st.distracting > 0 ? 1 / 3 : 1)
+    const rate = (work.recoverPerHour / 60) * (resting ? 2 : st.distracting > 0 ? 1 / 3 : 1)
     st.F = Math.min(0, st.F + rate)
     if (st.F === 0) st.workMins = 0
   }
-  st.distractedSince = distractedValue(st.counter) ? st.distractedSince ?? m : null
+  st.distractedSince = distractedValue(st.counter, distraction) ? st.distractedSince ?? m : null
   st.fatigueSince = Math.round(st.F) ? st.fatigueSince ?? m : null
 }
 
@@ -407,9 +446,10 @@ function timerParts(st, m) {
       left: t.segs.at(-1).to - m, at: seg.from, entry: t.entry, signLeft: signRunEnd(t, seg) - m,
     })
   }
-  if (small > 10) {
-    // Small sets stack to +10 at most; trim the newest so the shown values still add up.
-    let over = small - 10
+  const { smallMax } = st.tune.exercise
+  if (small > smallMax) {
+    // Small sets stack up to a limit; trim the newest so the shown values still add up.
+    let over = small - smallMax
     for (const p of parts.filter((p) => p.group === 'small').reverse()) {
       const cut = Math.min(over, p.value)
       p.value -= cut
@@ -424,10 +464,12 @@ function timerParts(st, m) {
 
 function effectParts(st, m) {
   const parts = []
-  const add = (kind, value, extra) => parts.push({ key: kind, kind, ...EFFECTS[kind], value, ...extra })
+  const { meal, journaling, distraction, sleep, work } = st.tune
+  // An effect tuned to 0 is off, so it isn't shown either.
+  const add = (kind, value, extra) => value && parts.push({ key: kind, kind, ...EFFECTS[kind], value, ...extra })
   if (st.hungry) {
     const high = st.hungry.level === 'high'
-    add('hungry', high ? -10 : -5, {
+    add('hungry', high ? meal.high : meal.mild, {
       clears: high ? 'Cleared by an average or big meal' : 'Cleared by any meal',
       left: st.hungry.until !== undefined ? st.hungry.until - m : null,
       state: st.hungry.until === undefined ? 'until eaten' : null,
@@ -436,21 +478,21 @@ function effectParts(st, m) {
     })
   }
   const days = Math.floor((m - st.mentalRef) / 1440)
-  if (days > 0) add('mental', -Math.min(15, days), { state: `day ${days}`, at: st.mentalRef + 1440 })
-  const distracted = distractedValue(st.counter)
+  if (days > 0) add('mental', Math.max(journaling.loadMax, journaling.loadPerDay * days), { state: `day ${days}`, at: st.mentalRef + 1440 })
+  const distracted = distractedValue(st.counter, distraction)
   if (distracted) {
-    const left = st.distracting ? null : Math.ceil((st.counter - SCORING.distraction.startsAt + 0.001) / (st.sleeping || st.napping ? 2.25 : 0.75))
+    const left = st.distracting ? null : Math.ceil((st.counter - distraction.startsAt + 0.001) / (st.sleeping || st.napping ? 2.25 : 0.75))
     add('distracted', distracted, { left, state: st.distracting ? 'building' : null, counter: st.counter, at: st.distractedSince, entry: st.lastDistraction, running: st.distracting > 0 })
   }
   const F = Math.round(st.F)
   if (F) {
-    const rate = (SCORING.work.recoverPerHour / 60) * (st.sleeping || st.napping ? 2 : st.distracting ? 1 / 3 : 1)
+    const rate = (work.recoverPerHour / 60) * (st.sleeping || st.napping ? 2 : st.distracting ? 1 / 3 : 1)
     add('workFatigue', F, {
       state: st.working ? 'working' : 'recovering', F: st.F, at: st.fatigueSince, entry: st.lastWork,
       running: st.working > 0, left: st.working ? null : Math.ceil((-st.F - 0.5) / rate),
     })
   }
-  const debt = sleepDebtValue(st.stacks)
+  const debt = sleepDebtValue(st.stacks, sleep)
   if (debt) add('sleepDebt', debt, { state: `${st.stacks} stacks`, at: st.day?.wake ?? m, entry: st.lastSleep, note: `${st.stacks} stacks` })
   for (const k of EMOTIONS) if (st.emotions[k]) add(k, st.emotions[k].value, { left: st.emotions[k].until - m, at: st.emotions[k].at, entry: st.emotions[k].entry })
   return parts
@@ -540,6 +582,7 @@ export function simulate(from, { until, events = {}, K = DEFAULT_K }) {
  */
 export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
   const nowM = Math.floor(now / MINUTE)
+  const tune = tuningOf(actions)
   const actionMap = new Map(actions.map((a) => [a.id, a]))
   const items = entries
     .map((entry) => {
@@ -581,7 +624,7 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
   for (const list of events.values()) list.sort((a, b) => a.order - b.order)
 
   // Resume from the latest snapshot still valid for this log and these settings
-  const config = fnv(JSON.stringify([K, actions.filter((a) => a.scoring).map((a) => [a.id, a.scoring, a.emoji, a.name])]))
+  const config = fnv(JSON.stringify([K, tune, actions.filter((a) => a.scoring).map((a) => [a.id, a.scoring, a.emoji, a.name])]))
   const prefix = [2166136261]
   for (const x of items) prefix.push(fnv(`${x.entry.id}|${x.entry.updatedAt}|${x.entry.start}|${x.entry.end}`, prefix.at(-1)))
   const countBefore = (m) => {
@@ -602,7 +645,7 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
     const hit = snapshots.get(keyAt(sleepStarts[i]))
     if (hit) st = copyState(hit)
   }
-  st ??= newState(sleeps[0]?.s ?? nowM, firstM)
+  st ??= newState(sleeps[0]?.s ?? nowM, firstM, tune)
 
   let last = null
   for (let m = st.m; m <= nowM; m++) {

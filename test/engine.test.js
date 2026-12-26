@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bend, runEngine, sleepDebtValue, stacksAfterSleep, peakFor, clearSnapshots } from '../src/engine.js'
+import { bend, distractionCap, runEngine, sleepDebtValue, stacksAfterSleep, peakFor, clearSnapshots } from '../src/engine.js'
 import { buildFixture, fixtureStats, EXPECTED } from '../src/fixtures.js'
 
 const at = (day, time) => {
@@ -196,4 +196,53 @@ test('a timer that starts and ends in the same minute stops', () => {
   assert.equal(timer(r, 'journaled'), 5)
   const nap = sleep(0, '13:00', 0, '13:00')
   assert.equal(run([night9(), nap], at(0, '14:00')).asleep, false)
+})
+
+test("last night's hunger is gone in the morning, and none comes from the clock before 10:00", () => {
+  const dinner = log('meal', 'sized', at(0, '12:00'), null, { size: 'average' })
+  const nights = [night9(), dinner, sleep(0, '23:00', 1, '07:00')]
+  assert.equal(effect(run(nights, at(0, '22:00')), 'hungry'), -10)
+  assert.equal(effect(run(nights, at(1, '08:00')), 'hungry'), 0)
+  assert.equal(effect(run(nights, at(1, '14:59')), 'hungry'), 0)
+  assert.equal(effect(run(nights, at(1, '15:00')), 'hungry'), -10)
+  // Up since midnight: 8 hours pass at 08:00, inside the quiet hours.
+  const early = [sleep(-1, '16:00', 0, '00:00')]
+  assert.equal(effect(run(early, at(0, '09:59')), 'hungry'), 0)
+  assert.equal(effect(run(early, at(0, '10:00')), 'hungry'), -10)
+  // A mood check that says hungry always counts.
+  const said = log('mood-check', 'check', at(0, '08:30'), null, { answers: { q9: -2 } })
+  assert.equal(effect(run([...early, said], at(0, '09:00')), 'hungry'), -10)
+})
+
+test('default actions use their own changes, and only those', () => {
+  const tuned = (id, tuning, entries, now) => runEngine({ entries, actions: [{ id, isDefault: true, tuning }], now: now.getTime() })
+  const hunger = (tuning, time) => effect(tuned('meal', tuning, [night9()], at(0, time)), 'hungry')
+  assert.equal(hunger({ hungryAfter: 300, high: -4 }, '12:59'), 0)
+  assert.equal(hunger({ hungryAfter: 300, high: -4 }, '13:00'), -4)
+  assert.equal(hunger({ quietFrom: 600, quietTo: 1080 }, '17:59'), 0)
+  assert.equal(hunger({ quietFrom: 600, quietTo: 1080 }, '18:00'), -10)
+  const off = tuned('meal', { high: 0 }, [night9()], at(0, '17:00'))
+  assert.equal(off.effects.some((e) => e.kind === 'hungry'), false)
+  const coffee = [night9(), log('coffee', 'tap', at(0, '09:00'))]
+  assert.equal(timer(tuned('coffee', { first: 20 }, coffee, at(0, '10:00')), 'coffee'), 20)
+  assert.equal(timer(tuned('coffee', { first: 20 }, coffee, at(0, '12:30')), 'coffee'), -5)
+  assert.equal(timer(run(coffee, at(0, '10:00')), 'coffee'), 10) // saved days from the tuned run aren't reused
+  assert.equal(tuned('sleep', { h9: 90 }, [night9()], at(0, '10:00')).breakdown.peak, 90)
+  const long = [night9(), log('distraction', 'timed', at(0, '10:00'), at(0, '15:00'))]
+  assert.equal(effect(tuned('distraction', { max: -10 }, long, at(0, '14:59')), 'distracted'), -10)
+  assert.equal(tuned('distraction', { max: -10 }, long, at(0, '14:59')).state.counter, 45)
+  assert.equal(distractionCap(), 105)
+})
+
+test('the baseline moves from the first full day, and is the plain average from 7 on', () => {
+  const nights = Array.from({ length: 10 }, (_, i) => sleep(i - 1, '23:00', i, '08:00'))
+  const after = (count) => run(nights.slice(0, count + 1), at(count, '08:30'))
+  const mean = (r, n) => r.days.filter((d) => !d.current && !d.estimated).reduce((s, d) => s + d.avg, 0) / n
+  assert.equal(run(nights.slice(0, 1), at(0, '12:00')).baseline, 50)
+  const two = after(2)
+  assert.equal(two.baselineDays, 2)
+  assert.notEqual(two.baseline, 50)
+  assert.ok(Math.abs(two.baseline - (mean(two, 1) + 5 * 50) / 7) < 1e-9)
+  assert.ok(Math.abs(after(7).baseline - mean(after(7), 7)) < 1e-9)
+  assert.ok(Math.abs(after(9).baseline - mean(after(9), 9)) < 1e-9)
 })

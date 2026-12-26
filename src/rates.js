@@ -1,5 +1,5 @@
-// The small line on each log tile: the action's first scoring value, read from the engine's own numbers.
-import { SCORING } from './engine.js'
+// The small line on each log tile: the action's first scoring value, read from the numbers the engine uses.
+import { scoringOf } from './engine.js'
 import { signedNum } from './format.js'
 
 const per = (mins) => (mins % 60 ? `${mins}min` : mins === 60 ? 'h' : `${mins / 60}h`)
@@ -10,11 +10,11 @@ const DEFAULTS = {
   sleep: () => VARIABLE,
   meal: () => VARIABLE,
   exercise: () => VARIABLE,
-  nap: () => rate(SCORING.nap.step, `${signedNum(SCORING.nap.step)}/${per(SCORING.nap.every)}*`),
-  work: () => rate(SCORING.work.perHour, `${signedNum(SCORING.work.perHour)}/h*`),
-  journaling: () => rate(SCORING.journaling.boost, `${signedNum(SCORING.journaling.boost)}*`),
-  distraction: () => rate(SCORING.distraction.step, `${signedNum(SCORING.distraction.step)}/${per(SCORING.distraction.every)}*`),
-  coffee: () => rate(SCORING.coffee.first, `${signedNum(SCORING.coffee.first)}*`),
+  nap: (t) => rate(t.step, `${signedNum(t.step)}/${per(t.every)}*`),
+  work: (t) => rate(t.perHour, `${signedNum(t.perHour)}/h*`),
+  journaling: (t) => rate(t.boost, `${signedNum(t.boost)}*`),
+  distraction: (t) => rate(t.step, `${signedNum(t.step)}/${per(t.every)}*`),
+  coffee: (t) => rate(t.first, `${signedNum(t.first)}*`),
 }
 
 function custom({ type, scoring: sc }) {
@@ -34,4 +34,4 @@ function custom({ type, scoring: sc }) {
 }
 
 /** `{ text, tone }` for a tile, or null when there is nothing to show. */
-export const tileRate = (action) => (action.isDefault ? DEFAULTS[action.id]?.() ?? null : custom(action))
+export const tileRate = (action) => (action.isDefault ? DEFAULTS[action.id]?.(scoringOf(action)) ?? null : custom(action))

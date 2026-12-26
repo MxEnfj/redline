@@ -93,15 +93,15 @@ test('checks 5 and 6: a quiet afternoon', () => {
 test('check 7: the evening decline is a later trough without a mark', () => {
   const f = cast([night9(), meal('12:00')], at(0, '12:30'))
   assert.equal(f.troughs.length, 1)
-  assert.equal(f.troughs[0].start, minute(0, '22:00'))
+  assert.equal(f.troughs[0].start, minute(0, '20:00')) // hungry 8 hours after the meal, then the night steps
   assert.deepEqual(f.troughs[0].recovery, { type: 'sleep' })
   assert.equal(f.marks, 0)
 })
 
 test('a poor morning against the baseline', () => {
   const entries = [night9(), meal('09:00')]
-  assert.equal(cast(entries, at(0, '14:00'), { baseline: 66 + 20 }).conditions[2], false)
-  const f = cast(entries, at(0, '14:00'), { baseline: 66 + 21 })
+  assert.equal(cast(entries, at(0, '14:00'), { baseline: 83 + 20 }).conditions[2], false)
+  const f = cast(entries, at(0, '14:00'), { baseline: 83 + 21 })
   assert.equal(f.conditions[2], true)
   assert.equal(f.morning.gap, -21)
 })

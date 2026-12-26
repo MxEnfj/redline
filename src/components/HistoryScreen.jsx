@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useMemo, useState } from 'react'
 import { clock, shortDate } from '../format'
 import { CHART, thinned, valuesAt } from '../history'
 import Plot, { Flags } from './Plot'
+import TimeUse from './TimeUse'
 
 const HEIGHT = 236
 const TOP = 30 // room for flags and dates
@@ -344,14 +345,15 @@ function OutputChart({ rows }) {
   )
 }
 
-/** `history` comes from buildHistory, or null when nothing is logged. `jump` ({ m }) moves chart 1 (debug). */
-export default function HistoryScreen({ history, jump }) {
+/** `history` comes from buildHistory, or null when nothing is logged; `use` from timeUse. `jump` ({ m }) moves chart 1 (debug). */
+export default function HistoryScreen({ history, use, now, jump }) {
   if (!history?.daily.length) return <p className="h-empty">Log for a day to see your history.</p>
   return (
     <div className="h-charts">
       <DayChart chart={history.intraday} jump={jump} />
       <PowerChart rows={history.daily} />
       <OutputChart rows={history.daily} />
+      {use && <TimeUse use={use} now={now} />}
     </div>
   )
 }

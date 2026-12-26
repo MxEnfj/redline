@@ -1,76 +1,80 @@
 // How each action is scored, in plain words, for the "?" pop-up.
-import { CAUSE_OPTIONS, CLEAR_OPTIONS, SCORING } from './engine'
-import { gainPct, signedNum, span } from './format'
+import { CAUSE_OPTIONS, CLEAR_OPTIONS, distractionCap, scoringOf } from './engine'
+import { gainPct, minuteLabel, signedNum, span } from './format'
 
 const signed = (v) => (v > 0 ? `+${v}` : `${v}`)
 const forMins = (m) => (m ? `for ${span(m)}` : 'for no time')
 
-const { coffee, nap, journaling, work, distraction } = SCORING
+/** Nothing to say when the quiet hours are off. */
+const quiet = (t) => (t.quietFrom === t.quietTo ? [] : [`Between ${minuteLabel(t.quietFrom)} and ${minuteLabel(t.quietTo)} hunger never starts on its own.`])
 
 const DEFAULTS = {
-  sleep: [
+  sleep: (t) => [
     ['While it runs', ["Power isn't scored. The gauge holds your last awake value, dimmed."]],
-    ['Morning peak, from how long you slept', ['9h or more: 85 · 8h 30m: 75 · 8h: 65 · 7h 30m: 55', '7h: 50 · 6h 30m: 45 · 6h: 40 · under 6h: 30']],
+    ['Morning peak, from how long you slept', [
+      `9h or more: ${t.h9} · 8h 30m: ${t.h85} · 8h: ${t.h8} · 7h 30m: ${t.h75}`, `7h: ${t.h7} · 6h 30m: ${t.h65} · 6h: ${t.h6} · under 6h: ${t.under}`,
+    ]],
     ['Sleep debt', [
       'Under 8h adds a stack per full 30 min short. Over 8h removes one per full 30 min extra.',
-      '−4 Power per 2 stacks, at most −35. Up to 20 stacks.',
+      `${signedNum(t.debtStep)} Power per 2 stacks, at most ${signedNum(t.debtMax)}. Up to 20 stacks.`,
     ]],
-    ['Also', ['Drains Distracted 3x faster and recovers Work fatigue 2x faster.', 'No sleep logged for a night: your usual window is assumed, and that day stays out of the baseline.']],
+    ['Also', ['Drains Distracted 3x faster and recovers Work fatigue 2x faster.', "Clears the evening's hunger: you wake up with a fresh hunger clock.", 'No sleep logged for a night: your usual window is assumed, and that day stays out of the baseline.']],
   ],
-  nap: [
+  nap: (t) => [
     ['When it ends', [
-      `Napped: ${signedNum(nap.step)} per full ${nap.every} min, at most ${signedNum(nap.max)}, for ${span(nap.mins)}. A new nap replaces it.`,
+      `Napped: ${signedNum(t.step)} per full ${span(t.every)}, at most ${signedNum(t.max)}, for ${span(t.mins)}. A new nap replaces it.`,
       'Removes a sleep debt stack per full 20 min, at most 2 a day from naps.',
       'Clears Upset, Mad, Sad and Tired.',
     ]],
     ['While it runs', ['Drains Distracted 3x faster and recovers Work fatigue 2x faster.']],
   ],
-  work: [
+  work: (t) => [
     ['Work fatigue', [
-      `${signedNum(work.perHour)} per hour for the first ${span(work.freshMins)}, then ${signedNum(work.latePerHour)} per hour.`,
-      `Recovers ${signedNum(work.recoverPerHour)} per hour once you stop: 2x faster during a nap or sleep, 3x slower during a distraction.`,
+      `${signedNum(t.perHour)} per hour for the first ${span(t.freshMins)}, then ${signedNum(t.latePerHour)} per hour.`,
+      `Recovers ${signedNum(t.recoverPerHour)} per hour once you stop: 2x faster during a nap or sleep, 3x slower during a distraction.`,
     ]],
   ],
-  journaling: [
-    ['When it ends (any length)', ['Clears Mental load, Upset, Mad and Sad.', `Journaled: ${signedNum(journaling.boost)} for ${span(journaling.mins)}.`]],
-    ['Mental load', ['Every full day without journaling costs −1, at most −15.']],
+  journaling: (t) => [
+    ['When it ends (any length)', ['Clears Mental load, Upset, Mad and Sad.', `Journaled: ${signedNum(t.boost)} for ${span(t.mins)}.`]],
+    ['Mental load', [`Every full day without journaling costs ${signedNum(t.loadPerDay)}, at most ${signedNum(t.loadMax)}.`]],
   ],
-  distraction: [
+  distraction: (t) => [
     ['Distracted', [
-      `Builds 1 point per minute, up to ${distraction.cap}.`,
-      `Nothing for about the first ${distraction.startsAt} min, then ${signedNum(distraction.step)} at ${distraction.startsAt} and another ${signedNum(distraction.step)} every ${distraction.every} min, at most −${distraction.max}.`,
-      'Once it ends, it fades: −5 less every 20 min. 3x faster during a nap or sleep.',
+      `Builds 1 point per minute, up to ${distractionCap(t)}.`,
+      `Nothing for about the first ${span(t.startsAt)}, then ${signedNum(t.step)} and another ${signedNum(t.step)} every ${span(t.every)}, at most ${signedNum(t.max)}.`,
+      `Once it ends, it fades: ${signedNum(t.step)} less every ${span(Math.round(t.every / 0.75))}. 3x faster during a nap or sleep.`,
     ]],
     ['Also', ['Slows Work fatigue recovery 3x while it runs.']],
   ],
-  meal: [
+  meal: (t) => [
     ['Hungry', [
-      'Any meal clears mild Hungry. Strong Hungry needs an Average or Big meal.',
-      'Clearing Hungry gives Relief: +5 for 1h.',
-      'Every meal restarts the 8h clock. 8h awake without eating brings strong Hungry (−10).',
+      `${span(t.hungryAfter)} awake without eating brings strong Hungry (${signedNum(t.high)}). Waking up and every meal restart that clock.`,
+      ...quiet(t),
+      `Any meal clears mild Hungry (${signedNum(t.mild)}). Strong Hungry needs an Average or Big meal.`,
+      `Clearing Hungry gives Relief: ${signedNum(t.relief)} for ${span(t.reliefMins)}.`,
     ]],
-    ['Full', ['Low: nothing · Average: −5 for 1h · Big: −10 for 2h.']],
+    ['Full', [`Low: nothing · Average: ${signedNum(t.average)} for ${span(t.averageMins)} · Big: ${signedNum(t.big)} for ${span(t.bigMins)}.`]],
   ],
-  exercise: [
-    ['Small', ['+4 for 1h per set. Sets stack up to +10.']],
-    ['Average', ['+15 for 8h, then Sore −10 for 24h.']],
-    ['Big', ['+20 for 4h, nothing for 8h, then Sore −30, −15 and −5, a day each.']],
+  exercise: (t) => [
+    ['Small', [`${signedNum(t.small)} for ${span(t.smallMins)} per set. Sets stack up to ${signedNum(t.smallMax)}.`]],
+    ['Average', [`${signedNum(t.average)} for ${span(t.averageMins)}, then Sore ${signedNum(t.averageSore)} for ${span(t.averageSoreMins)}.`]],
+    ['Big', [`${signedNum(t.big)} for ${span(t.bigMins)}, nothing for 8h, then Sore ${signedNum(t.bigSore1)}, ${signedNum(t.bigSore2)} and ${signedNum(t.bigSore3)}, a day each.`]],
     ['Also', ['An Average or Big workout replaces the previous one, Sore days included.']],
   ],
-  coffee: [
+  coffee: (t) => [
     ['Caffeinated', [
-      `First coffee of the day: ${signedNum(coffee.first)} for ${span(coffee.mins)}. Later ones: ${signedNum(coffee.later)} for ${span(coffee.mins)}.`,
-      `Then a crash: ${signedNum(coffee.crash)} for ${span(coffee.crashMins)}.`,
+      `First coffee of the day: ${signedNum(t.first)} for ${span(t.mins)}. Later ones: ${signedNum(t.later)} for ${span(t.mins)}.`,
+      `Then a crash: ${signedNum(t.crash)} for ${span(t.crashMins)}.`,
       'A new coffee replaces the one before, crash included.',
     ]],
   ],
-  'mood-check': [
-    ['Mood', ['Your first 7 answers are added up (Happy adds +2) and count for 3h.']],
+  'mood-check': (t) => [
+    ['Mood', [`Your first 7 answers are added up (Happy adds +2) and count for ${span(t.mins)}.`]],
     ['Effects', [
       'Bad news answered negative: Upset at that value.',
-      'Feeling Tired, Sad or Mad: that effect at −2.',
+      `Feeling Tired, Sad or Mad: that effect at ${signedNum(t.emotion)}.`,
       'Hunger at −1 or −2: mild or strong Hungry.',
-      'All of them last 3h unless cleared first.',
+      `All of them last ${span(t.mins)} unless cleared first.`,
     ]],
     ['Also', ['A new check replaces everything the previous one created.', 'The last two questions are data only.']],
   ],
@@ -112,7 +116,7 @@ function custom(action) {
 /** Sections of [heading, lines] describing how `action` is scored. */
 export function explain(action) {
   if (!action) return [['Unknown', ['This entry has no action to describe.']]]
-  return action.isDefault ? DEFAULTS[action.id] ?? [] : custom(action)
+  return action.isDefault ? DEFAULTS[action.id]?.(scoringOf(action)) ?? [] : custom(action)
 }
 
 /** The same for an output entry. `row` is its action's line in that day's score, `gain` what the entry added. */

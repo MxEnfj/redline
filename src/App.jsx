@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
-  applyProtocolChanges, db, endEntry, endSnooze, exportAll, forceExit, inSandbox, loadSandbox, loadSandboxHistory, logAction, logOutput, saveCheck,
+  addNote, applyProtocolChanges, db, endEntry, endSnooze, exportAll, forceExit, inSandbox, loadSandbox, loadSandboxHistory, logAction, logOutput, saveCheck, saveSetting,
   setProtocolOn, setSandbox, snoozeInstance, startProtocol, switchPlan, wipeSandbox,
 } from './db'
 import { DEFAULT_K, clearSnapshots, runEngine } from './engine'
@@ -11,22 +11,30 @@ import { FORECAST, forecast } from './forecast'
 import { dayKey, minuteLabel, shortDate, time } from './format'
 import { buildHistory } from './history'
 import { useNow, useTween } from './hooks'
+import { minimumAlert } from './minimums'
 import { runOutput } from './output'
 import { activeViews, evaluateProtocols } from './protocols'
 import { derive } from './scores'
+import { SETTINGS, readSettings } from './settings'
+import { timeUse } from './timeuse'
+import BaselineSheet from './components/BaselineSheet'
 import DebugPanel from './components/DebugPanel'
 import EditEntry from './components/EditEntry'
 import EffectsSheet from './components/EffectsSheet'
 import Gauge from './components/Gauge'
 import History from './components/History'
 import HistoryScreen from './components/HistoryScreen'
+import { GearIcon, NoteIcon } from './components/Icons'
 import LogSheet from './components/LogSheet'
+import MinimumCard from './components/MinimumCard'
 import MoodCheck from './components/MoodCheck'
+import NoteSheet from './components/NoteSheet'
 import OutputSheet from './components/OutputSheet'
 import PowerMap from './components/PowerMap'
 import PowerMapButton from './components/PowerMapButton'
 import ProtocolCards from './components/ProtocolCard'
 import ProtocolsScreen from './components/ProtocolsScreen'
+import SettingsSheet from './components/SettingsSheet'
 import { Screens, TabBar } from './components/Tabs'
 
 const DEBUG_START = {
@@ -72,10 +80,11 @@ function useIntro() {
   return intro
 }
 
-function Header({ now, debug }) {
+function Header({ now, debug, onSettings }) {
   return (
     <header className="top">
       <span className="top-left">
+        <button type="button" className="gear" aria-label="Settings" onClick={onSettings}><GearIcon /></button>
         {debug.sandbox && <b className="pill">Sandbox</b>}
         {debug.travel !== 0 && <b className="pill">Time travel</b>}
       </span>
@@ -92,6 +101,9 @@ function App({ debug, setDebug, remount }) {
   const [editing, setEditing] = useState(null)
   const [showEffects, setShowEffects] = useState(false)
   const [showMap, setShowMap] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
+  const [showBaseline, setShowBaseline] = useState(false)
+  const [noting, setNoting] = useState(false)
   const [toast, setToast] = useState(null)
   const intro = useIntro()
 
@@ -101,6 +113,8 @@ function App({ debug, setDebug, remount }) {
   const switches = useLiveQuery(() => db.planSwitches.orderBy('id').toArray())
   const protocols = useLiveQuery(() => db.protocols.orderBy('order').toArray())
   const instances = useLiveQuery(() => db.protocolInstances.toArray())
+  const settingRows = useLiveQuery(() => db.settings.toArray())
+  const settings = useMemo(() => (settingRows ? readSettings(settingRows) : SETTINGS), [settingRows])
   const actions = allActions?.filter((a) => !a.deletedAt)
 
   const now = useNow(60000)
@@ -120,6 +134,7 @@ function App({ debug, setDebug, remount }) {
     () => (result && output && entries.length ? buildHistory({ result, output, now: minute * 60000 }) : null),
     [result, output],
   )
+  const use = useMemo(() => (entries && debug.tab === 1 ? timeUse(entries, minute * 60000) : null), [entries, minute, debug.tab])
   const setTab = (tab) => setDebug((d) => (d.tab === tab ? d : { ...d, tab }))
 
   useEffect(() => {
@@ -147,10 +162,16 @@ function App({ debug, setDebug, remount }) {
   const o = debug.overrides
   const scores = Object.fromEntries(Object.entries(engine).map(([k, v]) => [k, o[k].on ? o[k].value : v]))
   const { potential, status } = derive(scores)
-  const cast = useMemo(
-    () => result && forecast({ result, baseline: scores.baseline, K: debug.K, config: debug.forecast, force: debug.force }),
-    [result, scores.baseline, debug.K, debug.forecast, debug.force],
+  // The debug menu's sleep time wins while it's changed; otherwise it's the one in Settings.
+  const outlook = useMemo(
+    () => (debug.forecast.sleepTime === FORECAST.sleepTime ? { ...debug.forecast, sleepTime: settings.dayEnd } : debug.forecast),
+    [debug.forecast, settings.dayEnd],
   )
+  const cast = useMemo(
+    () => result && forecast({ result, baseline: scores.baseline, K: debug.K, config: outlook, force: debug.force }),
+    [result, scores.baseline, debug.K, outlook, debug.force],
+  )
+  const minimums = output && cast ? minimumAlert(output.today, cast) : null
   const asleep = !!result?.asleep && !o.livePower.on
 
   // Protocols read what the app shows (overrides included) at the engine's minute.
@@ -261,7 +282,7 @@ function App({ debug, setDebug, remount }) {
       <Screens tab={debug.tab} onTab={setTab}>
         <>
       <div className="scroll"><main className={debug.open ? 'debugging' : ''}>
-        <Header now={engineNow} debug={debug} />
+        <Header now={engineNow} debug={debug} onSettings={() => setShowSettings(true)} />
         <div className="gauge-area">
           <Gauge
             {...scores}
@@ -281,7 +302,7 @@ function App({ debug, setDebug, remount }) {
           <li><i className="swatch action" />Action Score</li>
           <li><i className="swatch unused" />Unused</li>
           <li><i className="swatch overwork" />Overwork</li>
-          <li><i className="swatch baseline" />Power baseline</li>
+          <li><button type="button" onClick={() => setShowBaseline(true)}><i className="swatch baseline" />Power baseline</button></li>
         </ul>
 
         <Columns scores={scores} potential={potential} intro={result ? intro : 0} />
@@ -296,6 +317,8 @@ function App({ debug, setDebug, remount }) {
           <p className={`status${status.red ? ' red' : ''}`}>{asleep ? 'Asleep' : status.text}</p>
         )}
 
+        {minimums && !recovery && <MinimumCard alert={minimums} onOpen={() => setProducing(true)} />}
+
         {entries && <History entries={entries} mods={result?.byEntry} gains={output?.gains} onEdit={setEditing} onEnd={(e) => record(() => endEntry(e))} />}
       </main></div>
 
@@ -305,19 +328,20 @@ function App({ debug, setDebug, remount }) {
           <div className="log-buttons">
             <button type="button" className="log-button" disabled={recovery} onClick={() => setLogging(true)}>Log power</button>
             <button type="button" className="log-button output" disabled={recovery} onClick={() => setProducing(true)}>Log output</button>
+            <button type="button" className="log-button note" aria-label="Add note" disabled={recovery} onClick={() => setNoting(true)}><NoteIcon /></button>
           </div>
         </div>
       )}
         </>
         <div className="scroll">
           <div className={`history-screen${debug.open ? ' debugging' : ''}`}>
-            <Header now={engineNow} debug={debug} />
-            {entries && result && output && <HistoryScreen history={history} jump={debug.jump} />}
+            <Header now={engineNow} debug={debug} onSettings={() => setShowSettings(true)} />
+            {entries && result && output && <HistoryScreen history={history} use={use} now={engineNow} jump={debug.jump} />}
           </div>
         </div>
         <div className="scroll">
           <div className={`protocols-screen${debug.open ? ' debugging' : ''}`}>
-            <Header now={engineNow} debug={debug} />
+            <Header now={engineNow} debug={debug} onSettings={() => setShowSettings(true)} />
             {protocolState && actions && (
               <ProtocolsScreen
                 views={protocolState.views}
@@ -408,8 +432,19 @@ function App({ debug, setDebug, remount }) {
         <EffectsSheet effects={result.effects} timers={debug.showTimers ? result.timers : []} onClose={() => setShowEffects(false)} />
       )}
       {showMap && cast && (
-        <PowerMap f={cast} windowMins={debug.forecast.windowMins} sleepLabel={minuteLabel(debug.forecast.sleepTime)} onClose={() => setShowMap(false)} />
+        <PowerMap f={cast} windowMins={outlook.windowMins} sleepLabel={minuteLabel(outlook.sleepTime)} onClose={() => setShowMap(false)} />
       )}
+      {noting && (
+        <NoteSheet
+          onClose={() => setNoting(false)}
+          onSave={(note) => {
+            setNoting(false)
+            record(() => addNote(note))
+          }}
+        />
+      )}
+      {showBaseline && result && <BaselineSheet result={result} onClose={() => setShowBaseline(false)} />}
+      {showSettings && <SettingsSheet settings={settings} onChange={saveSetting} onExport={exportEntries} onClose={() => setShowSettings(false)} />}
       {editing && <EditEntry entry={editing} action={allActions?.find((a) => a.id === editing.actionId)} output={output} onClose={() => setEditing(null)} />}
     </>
   )

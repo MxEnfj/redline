@@ -16,7 +16,8 @@ const MODE_HINTS = {
 }
 
 function OutputRow({ row, running, onTap, onEdit }) {
-  const { action: a, done, mins, avg, max, perStack } = row
+  const { action: a, done, mins, min, avg, max, perStack } = row
+  const short = min > 0 && done < min
   const press = useLongPress(onEdit, { onTap })
   return (
     <button type="button" className="output-row" {...press}>
@@ -28,10 +29,11 @@ function OutputRow({ row, running, onTap, onEdit }) {
         </span>
         <span className="output-bar" aria-hidden="true">
           <i style={{ width: `${(Math.min(done, max) / max) * 100}%` }} />
+          {min > 0 && min < avg && <u className={short ? 'short' : ''} style={{ left: `${(min / max) * 100}%` }} />}
           <b style={{ left: `${(avg / max) * 100}%` }} />
         </span>
         <span className="output-progress muted">
-          {done}/{avg}{a.type === 'timed' && ` · ${mins ? span(mins) : '0m'}`} · max {max}
+          {done}/{avg}{a.type === 'timed' && ` · ${mins ? span(mins) : '0m'}`} · {short && <strong>min {min}</strong>}{short && ' · '}max {max}
           {running && <em>running · tap to end</em>}
         </span>
       </span>

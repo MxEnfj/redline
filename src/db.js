@@ -59,6 +59,8 @@ function openDb(name) {
       protocols: 'id, order', protocolInstances: '++id, protocolId',
     })
     .upgrade(seedProtocols)
+  // Settings (the gear). Only adds a table; notes and tuned numbers live in the tables above.
+  db.version(5).stores({ settings: 'key' })
   // Runs once, when a database is first created.
   db.on('populate', (tx) => {
     const at = new Date().toISOString()
@@ -109,11 +111,13 @@ export async function loadSandboxHistory({ entries, planVersions, planSwitches }
 }
 
 export async function exportAll() {
-  const [actions, entries, planVersions, planSwitches, protocols, protocolInstances] = await Promise.all(
-    [db.actions, db.entries, db.planVersions, db.planSwitches, db.protocols, db.protocolInstances].map((t) => t.toArray()),
+  const [actions, entries, planVersions, planSwitches, protocols, protocolInstances, settings] = await Promise.all(
+    [db.actions, db.entries, db.planVersions, db.planSwitches, db.protocols, db.protocolInstances, db.settings].map((t) => t.toArray()),
   )
-  return { exportedAt: new Date().toISOString(), sandbox: inSandbox(), actions, entries, planVersions, planSwitches, protocols, protocolInstances }
+  return { exportedAt: new Date().toISOString(), sandbox: inSandbox(), actions, entries, planVersions, planSwitches, protocols, protocolInstances, settings }
 }
+
+export const saveSetting = (key, value) => db.settings.put({ key, value })
 
 // randomUUID only exists on https and localhost; the fallback covers testing over a local network.
 const newId = () =>
@@ -171,6 +175,17 @@ export async function saveCheck(answers) {
   return { message: '🙂 Mood check saved', undo: () => db.entries.delete(entry.id) }
 }
 
+/** A note: something that happened, with a time. It never changes Power or the Action Score. */
+export async function addNote({ title, text }) {
+  const at = now()
+  const entry = {
+    id: newId(), actionId: 'note', name: title || 'Note', emoji: '📝', type: 'note', title, text,
+    start: at, end: null, size: null, createdAt: at, updatedAt: at,
+  }
+  await db.entries.add(entry)
+  return { message: '📝 Note saved', undo: () => db.entries.delete(entry.id) }
+}
+
 export const saveEntry = (id, changes) => db.entries.update(id, { ...changes, updatedAt: now() })
 export const deleteEntry = (id) => db.entries.delete(id)
 
@@ -184,6 +199,8 @@ export function createAction({ name, emoji, type, scoring = null }) {
 }
 
 export const updateAction = (id, { name, emoji, scoring = null }) => db.actions.update(id, { name, emoji, scoring })
+/** A default action's own numbers: only what differs from the shipped ones, or null for none. */
+export const saveTuning = (id, tuning) => db.actions.update(id, { tuning })
 // Soft delete, so old entries still resolve.
 export const deleteAction = (id) => db.actions.update(id, { deletedAt: now() })
 
