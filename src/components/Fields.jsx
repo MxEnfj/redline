@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { firstEmoji } from '../format'
 
 export function Num({ label, value, onChange, min, max, unit }) {
@@ -62,6 +63,37 @@ export function Stepper({ label, value, onChange, min = 0, max = Infinity, step 
         <input type="number" inputMode="numeric" aria-label={unit ? `${label}, ${unit}` : label} value={value} onChange={(e) => onChange(e.target.value)} onFocus={(e) => e.target.select()} />
         <button type="button" aria-label={`${label}: more`} disabled={n >= max} onClick={() => move((Math.floor(n / step) + 1) * step)}>+</button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * A length of time in minutes or hours. `value` is in minutes; `onChange` gets minutes, or null while
+ * the box doesn't hold a length between `min` and `max`.
+ */
+export function Length({ label, value, min = 1, max = 10080, onChange }) {
+  const [unit, setUnit] = useState(value % 60 ? 'min' : 'h')
+  const inUnit = (mins, u) => String(u === 'h' ? Math.round((mins / 60) * 100) / 100 : mins)
+  const [text, setText] = useState(inUnit(value, unit))
+  const send = (t, u) => {
+    const mins = Math.round(Number(t.replace(',', '.')) * (u === 'h' ? 60 : 1))
+    onChange(t.trim() !== '' && mins >= min && mins <= max ? mins : null)
+  }
+  return (
+    <div className="num length">
+      <span aria-hidden="true">{label}</span>
+      <span className="num-input">
+        <input
+          type="text" inputMode="decimal" autoComplete="off" aria-label={label} value={text}
+          onChange={(e) => { setText(e.target.value); send(e.target.value, unit) }}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => value !== null && setText(inUnit(value, unit))}
+        />
+        <select aria-label={`${label}, unit`} value={unit} onChange={(e) => { setUnit(e.target.value); send(text, e.target.value) }}>
+          <option value="min">min</option>
+          <option value="h">hours</option>
+        </select>
+      </span>
     </div>
   )
 }

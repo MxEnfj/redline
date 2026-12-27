@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
-  addNote, applyProtocolChanges, db, endEntry, endSnooze, exportAll, forceExit, inSandbox, loadSandbox, loadSandboxHistory, logAction, logOutput, saveCheck, saveSetting,
-  setProtocolOn, setSandbox, snoozeInstance, startProtocol, switchPlan, wipeSandbox,
+  addNote, applyProtocolChanges, db, deleteEffect, endEntry, endSnooze, exportAll, forceExit, inSandbox, loadAll, loadSandbox, loadSandboxHistory, logAction, logOutput, saveCheck, saveEffect,
+  saveSetting, setProtocolOn, setSandbox, snoozeInstance, startProtocol, switchPlan, undoLoad, wipeSandbox,
 } from './db'
-import { DEFAULT_K, clearSnapshots, runEngine } from './engine'
+import { fileName } from './backup'
+import { DEFAULT_K, clearSnapshots, ownKind, runEngine } from './engine'
 import { buildFixture, fixtureStats } from './fixtures'
 import { fakeHistory } from './fake'
 import { FORECAST, forecast } from './forecast'
-import { dayKey, minuteLabel, shortDate, time } from './format'
+import { minuteLabel, shortDate, time } from './format'
 import { buildHistory } from './history'
 import { useNow, useTween } from './hooks'
 import { minimumAlert } from './minimums'
 import { runOutput } from './output'
 import { activeViews, evaluateProtocols } from './protocols'
 import { derive } from './scores'
-import { SETTINGS, readSettings } from './settings'
+import { readSettings } from './settings'
 import { timeUse } from './timeuse'
 import BaselineSheet from './components/BaselineSheet'
 import DebugPanel from './components/DebugPanel'
@@ -114,15 +115,18 @@ function App({ debug, setDebug, remount }) {
   const protocols = useLiveQuery(() => db.protocols.orderBy('order').toArray())
   const instances = useLiveQuery(() => db.protocolInstances.toArray())
   const settingRows = useLiveQuery(() => db.settings.toArray())
-  const settings = useMemo(() => (settingRows ? readSettings(settingRows) : SETTINGS), [settingRows])
+  const settings = useMemo(() => readSettings(settingRows ?? []), [settingRows])
+  const allEffects = useLiveQuery(() => db.effects.toArray())
+  const beforeLoad = useLiveQuery(() => db.backups.get('before-load'))
+  const ownFx = useMemo(() => allEffects?.filter((f) => !f.deletedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) ?? [], [allEffects])
   const actions = allActions?.filter((a) => !a.deletedAt)
 
   const now = useNow(60000)
   const engineNow = now + debug.travel
   const minute = Math.floor(engineNow / 60000)
   const result = useMemo(
-    () => entries && allActions && runEngine({ entries, actions: allActions, now: minute * 60000, K: debug.K }),
-    [entries, allActions, minute, debug.K],
+    () => entries && allActions && allEffects && runEngine({ entries, actions: allActions, ownFx: allEffects, now: minute * 60000, K: debug.K }),
+    [entries, allActions, allEffects, minute, debug.K],
   )
 
   const output = useMemo(
@@ -184,8 +188,9 @@ function App({ debug, setDebug, remount }) {
     () => entries && output && result && actionsById && {
       now: minute * 60000, livePower: scores.livePower, avgPower: scores.avgPower, baseline: scores.baseline, actionScore: scores.actionScore,
       effects: new Set(effectKinds ? effectKinds.split(',') : []), entries, todayStart: output.today.start, plan: output.today.plan, actionsById,
+      effectNames: new Map(ownFx.map((f) => [ownKind(f.id), f.name])),
     },
-    [entries, output, result, actionsById, minute, scores.livePower, scores.avgPower, scores.baseline, scores.actionScore, effectKinds],
+    [entries, output, result, actionsById, ownFx, minute, scores.livePower, scores.avgPower, scores.baseline, scores.actionScore, effectKinds],
   )
   const protocolState = useMemo(
     () => pctx && protocols && instances && evaluateProtocols({ protocols, instances, ctx: pctx }),
@@ -257,9 +262,15 @@ function App({ debug, setDebug, remount }) {
   const exportEntries = async () => {
     const data = await exportAll()
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-    const a = Object.assign(document.createElement('a'), { href: url, download: `redline-${inSandbox() ? 'sandbox' : 'export'}-${dayKey(Date.now())}.json` })
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    const name = fileName(data.exportedAt, inSandbox())
+    Object.assign(document.createElement('a'), { href: url, download: name }).click()
+    setTimeout(() => URL.revokeObjectURL(url), 60000) // a phone can take a while to pick it up
+    return { name, entries: data.entries.length }
+  }
+  // Undo is offered here and, for later, in Settings.
+  const putBack = async () => {
+    await undoLoad()
+    clearSnapshots()
   }
   const sandboxStats =
     debug.sandbox && debug.fixture && result ? { kind: debug.fixture.kind, day: debug.fixture.day, ...fixtureStats(result, new Date(debug.fixture.day)) } : null
@@ -395,6 +406,7 @@ function App({ debug, setDebug, remount }) {
       {logging && actions && (
         <LogSheet
           actions={actions}
+          effects={ownFx}
           runningIds={runningIds}
           onClose={() => setLogging(false)}
           onCheck={() => {
@@ -444,8 +456,32 @@ function App({ debug, setDebug, remount }) {
         />
       )}
       {showBaseline && result && <BaselineSheet result={result} onClose={() => setShowBaseline(false)} />}
-      {showSettings && <SettingsSheet settings={settings} onChange={saveSetting} onExport={exportEntries} onClose={() => setShowSettings(false)} />}
-      {editing && <EditEntry entry={editing} action={allActions?.find((a) => a.id === editing.actionId)} output={output} onClose={() => setEditing(null)} />}
+      {showSettings && entries && allActions && allEffects && versions && protocols && (
+        <SettingsSheet
+          settings={settings}
+          data={{ entries, actions: allActions, effects: allEffects, planVersions: versions, protocols }}
+          onChange={saveSetting}
+          onSaveEffect={saveEffect}
+          onDeleteEffect={deleteEffect}
+          history={{
+            before: beforeLoad,
+            onSave: exportEntries,
+            onLoad: async ({ tables, about }) => {
+              await loadAll(tables)
+              clearSnapshots()
+              setShowSettings(false)
+              setToast({ message: `History loaded: ${about.entries} entries`, undo: putBack })
+            },
+            onUndo: async () => {
+              await putBack()
+              setShowSettings(false)
+              setToast({ message: 'Your earlier history is back' })
+            },
+          }}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
+      {editing && <EditEntry entry={editing} action={allActions?.find((a) => a.id === editing.actionId)} ownFx={ownFx} output={output} onClose={() => setEditing(null)} />}
     </>
   )
 }

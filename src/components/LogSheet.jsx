@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { createAction, deleteAction, saveTuning, updateAction } from '../db'
+import { createAction, deleteAction, linkEffects, saveTuning, updateAction } from '../db'
 import { sizesFor } from '../format'
 import { useLongPress } from '../hooks'
 import { tileRate } from '../rates'
@@ -21,7 +21,7 @@ function Tile({ action, running, onTap, onEdit }) {
   )
 }
 
-export default function LogSheet({ actions, runningIds, onLog, onCheck, onClose }) {
+export default function LogSheet({ actions, effects, runningIds, onLog, onCheck, onClose }) {
   const [view, setView] = useState({ name: 'grid' })
   const [confirmDelete, setConfirmDelete] = useState(false)
   const toGrid = () => {
@@ -65,10 +65,13 @@ export default function LogSheet({ actions, runningIds, onLog, onCheck, onClose 
       >
         <ActionForm
           action={action}
+          effects={effects}
           confirmDelete={confirmDelete}
           onKeep={() => setConfirmDelete(false)}
-          onSave={async (values) => {
-            await (action ? updateAction(action.id, values) : createAction(values))
+          onSave={async (values, links) => {
+            const id = action?.id ?? (await createAction(values))
+            if (action) await updateAction(id, values)
+            await linkEffects(id, links)
             toGrid()
           }}
           onDelete={async () => {

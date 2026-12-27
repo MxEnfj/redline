@@ -1,9 +1,14 @@
 import { useEffect, useRef } from 'react'
 
 /** Bottom sheet. A native dialog, so Escape and Android's back gesture close it. */
-/** `extra`: buttons shown before the close button in the header. */
-export default function Sheet({ title, extra, onClose, children }) {
+/**
+ * `extra`: buttons shown before the close button in the header. `onBack`: the way to the view before,
+ * for a sheet with several; `viewKey` says which one shows, so a new one starts at the top.
+ */
+export default function Sheet({ title, extra, onBack, viewKey, onClose, children }) {
   const ref = useRef(null)
+  const heading = useRef(null)
+  const shown = useRef(viewKey)
   const pressedBackdrop = useRef(false)
 
   useEffect(() => {
@@ -11,6 +16,12 @@ export default function Sheet({ title, extra, onClose, children }) {
     dialog.showModal()
     return () => dialog.close()
   }, [])
+  useEffect(() => {
+    if (shown.current === viewKey) return
+    shown.current = viewKey
+    ref.current.scrollTop = 0
+    heading.current.focus()
+  }, [viewKey])
 
   return (
     <dialog
@@ -19,7 +30,7 @@ export default function Sheet({ title, extra, onClose, children }) {
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault()
-        onClose()
+        if (e.target === ref.current) (onBack ?? onClose)()
       }}
       onPointerDown={(e) => (pressedBackdrop.current = e.target === ref.current)}
       onClick={(e) => {
@@ -28,7 +39,8 @@ export default function Sheet({ title, extra, onClose, children }) {
     >
       <div className="sheet-body">
         <header className="sheet-head">
-          <h2 tabIndex={-1} autoFocus>{title}</h2>
+          {onBack && <button type="button" className="sheet-back" aria-label="Back" onClick={onBack}>‹</button>}
+          <h2 ref={heading} tabIndex={-1} autoFocus>{title}</h2>
           {extra && <span className="sheet-extra">{extra}</span>}
           <button type="button" className="sheet-close" aria-label="Close" onClick={onClose}>×</button>
         </header>

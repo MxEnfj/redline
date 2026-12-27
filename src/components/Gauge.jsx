@@ -64,7 +64,7 @@ function useTremor(ref, power, on) {
 
 function EffectIcons({ effects, timers, onOpen }) {
   const items = [
-    ...[...effects].sort((a, b) => a.value - b.value),
+    ...[...effects].sort((a, b) => a.value - b.value).map((e) => ({ ...e, silver: e.value > 0 })),
     ...[...timers].filter((t) => t.value).sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).map((t) => ({ ...t, silver: true })),
   ]
   if (!items.length) return null

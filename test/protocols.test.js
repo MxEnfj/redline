@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { defaultPlans } from '../src/output.js'
 import {
-  activeViews, blankCondition, defaultProtocol, evaluateProtocols, groupSummary, protocolError, resolveStep, stepCount, stepLabel, stepProgress, testGroup,
+  activeViews, blankCondition, defaultProtocol, evaluateProtocols, groupSummary, hasNotifyStep, protocolError, resolveStep, stepCount, stepLabel, stepProgress, testGroup,
 } from '../src/protocols.js'
 
 const at = (time, day = 21) => {
@@ -228,4 +228,27 @@ test('editor checks', () => {
 test('a log made during the current minute counts straight away', () => {
   const coffee = { ...tap('coffee', '08:10'), start: new Date(at('08:10') + 30000).toISOString() }
   assert.equal(stepProgress(fix(), instance('08:00'), ctxAt('08:10', { entries: [coffee] }))[0].done, true)
+})
+
+test('a notification step is done once every step before it is', () => {
+  const bell = { id: 'bell', kind: 'notify', actionId: '', type: null, amount: 1 }
+  const p = fix({ steps: [bell, defaultProtocol().steps[0], { ...bell, id: 'bell2' }] })
+  assert.equal(protocolError(p), null)
+  const before = stepProgress(p, instance('08:00'), ctxAt('08:30'))
+  assert.deepEqual(before.map((s) => s.done), [true, false, false])
+  assert.equal(before[0].label, '🔔 Custom notification')
+  assert.equal(stepCount(before).label, '2/3')
+  const after = stepProgress(p, instance('08:00'), ctxAt('08:30', { entries: [tap('coffee', '08:10')] }))
+  assert.deepEqual(after.map((s) => s.done), [true, true, true])
+  assert.equal(hasNotifyStep(p), true)
+  assert.equal(hasNotifyStep(defaultProtocol()), false)
+})
+
+test('a custom effect works as a condition and keeps its name', () => {
+  const c = { id: 'c', type: 'effect', effect: 'fx:ache', effectName: 'Headache', value: true }
+  const group = { logic: 'all', specific: null, conditions: [c] }
+  const ctx = ctxAt('08:00', { effects: new Set(['fx:ache']), effectNames: new Map([['fx:ache', 'Migraine']]) })
+  assert.deepEqual(testGroup(group, ctx).fired, ['Migraine'])
+  assert.equal(testGroup(group, ctxAt('08:00')).ok, false)
+  assert.equal(groupSummary(group, ctxAt('08:00')), 'Headache')
 })

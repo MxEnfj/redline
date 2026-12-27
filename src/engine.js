@@ -92,6 +92,9 @@ export const EFFECTS = {
 }
 const EMOTIONS = ['upset', 'mad', 'sad', 'tired']
 
+/** The kind a custom effect goes by everywhere a shipped one says 'hungry' or 'mad'. */
+export const ownKind = (id) => `fx:${id}`
+
 /** What a custom action can cause or clear. */
 export const CAUSE_OPTIONS = [
   ['hungry-mild', 'Hungry (mild)'], ['hungry-high', 'Hungry (high)'], ['upset', 'Upset'], ['mad', 'Mad'], ['sad', 'Sad'], ['tired', 'Tired'],
@@ -183,13 +186,13 @@ function baselineOf(days) {
 // The entry whose event is being applied, so every timer and effect knows what caused it.
 let causingEntry = null
 
-function newState(m, firstM, tune) {
+function newState(m, firstM, tune, own) {
   return {
-    m, tune, sleeping: 0, napping: 0, working: 0, distracting: 0, customTimed: {},
+    m, tune, own, sleeping: 0, napping: 0, working: 0, distracting: 0, customTimed: {},
     day: null, days: [], lastPower: null,
     stacks: 0, napRemoved: 0, coffees: 0, hungerClock: m, mentalRef: firstM,
     counter: 0, F: 0, workMins: 0,
-    hungry: null, emotions: {},
+    hungry: null, emotions: {}, ownOn: {},
     timers: [],
   }
 }
@@ -227,6 +230,18 @@ function causeEffect(st, cause, m) {
   else if (cause.effect === 'hungry-mild') {
     if (st.hungry?.level !== 'high') st.hungry = { level: 'mild', source: 'custom', until, at: m, entry: causingEntry }
   } else st.emotions[cause.effect] = { value: -2, until, source: 'custom', at: m, entry: causingEntry }
+}
+
+/**
+ * Custom effects: logging one of an effect's actions starts or clears it (timed ones when they end).
+ * Each counts only between its creation and its deletion, so making one never rewrites older days.
+ */
+function applyOwn(st, actionId, m, entry = causingEntry) {
+  for (const f of st.own) {
+    if (m < f.from || (f.to !== null && m >= f.to)) continue
+    if (f.clearedBy.includes(actionId)) delete st.ownOn[f.id]
+    if (f.startedBy.includes(actionId)) st.ownOn[f.id] = { until: f.mins === null ? null : m + f.mins, at: m, entry }
+  }
 }
 
 function applyCustomInstant(st, ev, m) {
@@ -298,6 +313,7 @@ function applyEvent(st, ev, m) {
       // A new day starts the hunger clock again, and last night's hunger doesn't carry over.
       st.hungerClock = m
       if (st.hungry?.source === 'time') st.hungry = null
+      applyOwn(st, 'sleep', m, ev.z.id ?? null)
       return
     }
     case 'start':
@@ -344,6 +360,7 @@ function applyEvent(st, ev, m) {
         causeEffect(st, sc.causes, m)
         for (const kind of sc.clears ?? []) clearEffect(st, kind, m)
       }
+      applyOwn(st, id, m)
       return
     }
     case 'instant': {
@@ -392,6 +409,7 @@ function applyEvent(st, ev, m) {
       } else if (ev.action?.scoring?.enabled) {
         applyCustomInstant(st, ev, m)
       }
+      applyOwn(st, id, m)
     }
   }
 }
@@ -399,6 +417,10 @@ function applyEvent(st, ev, m) {
 function tick(st, m) {
   for (const k of EMOTIONS) if (st.emotions[k] && st.emotions[k].until <= m) delete st.emotions[k]
   if (st.hungry?.until !== undefined && st.hungry.until <= m) st.hungry = null
+  for (const f of st.own) {
+    const on = st.ownOn[f.id]
+    if (on && ((on.until !== null && on.until <= m) || (f.to !== null && f.to <= m))) delete st.ownOn[f.id]
+  }
   st.timers = st.timers.filter((t) => t.segs.at(-1).to > m)
   const { meal, distraction, work } = st.tune
   if (st.hungry?.source === 'time' && inQuietHours(m, meal)) st.hungry = null
@@ -495,6 +517,14 @@ function effectParts(st, m) {
   const debt = sleepDebtValue(st.stacks, sleep)
   if (debt) add('sleepDebt', debt, { state: `${st.stacks} stacks`, at: st.day?.wake ?? m, entry: st.lastSleep, note: `${st.stacks} stacks` })
   for (const k of EMOTIONS) if (st.emotions[k]) add(k, st.emotions[k].value, { left: st.emotions[k].until - m, at: st.emotions[k].at, entry: st.emotions[k].entry })
+  for (const f of st.own) {
+    const on = st.ownOn[f.id]
+    if (!on || !f.value) continue
+    parts.push({
+      key: ownKind(f.id), kind: ownKind(f.id), emoji: f.emoji, name: f.name, clears: f.clears, value: f.value,
+      left: on.until === null ? null : on.until - m, state: on.until === null ? 'until cleared' : null, at: on.at, entry: on.entry,
+    })
+  }
   return parts
 }
 
@@ -576,14 +606,27 @@ export function simulate(from, { until, events = {}, K = DEFAULT_K }) {
   return { state: st, curve, steps }
 }
 
+/** Custom effects as the replay reads them: minutes, and what clears each in words. */
+const ownEffects = (effects, actionMap) =>
+  effects.map((f) => {
+    const by = f.clearedBy.map((id) => actionMap.get(id)).filter((a) => a && !a.deletedAt).map((a) => `${a.emoji} ${a.name}`)
+    return {
+      id: f.id, emoji: f.emoji, name: f.name, value: f.value, mins: f.mins, startedBy: f.startedBy, clearedBy: f.clearedBy,
+      from: Math.floor(Date.parse(f.createdAt) / MINUTE), to: f.deletedAt ? Math.floor(Date.parse(f.deletedAt) / MINUTE) : null,
+      clears: by.length ? `Cleared by ${by.join(', ')}` : 'Runs out on its own',
+    }
+  })
+
 /**
- * Runs the replay up to `now` (ms). `entries` are raw log entries, `actions` all actions (custom scoring).
+ * Runs the replay up to `now` (ms). `entries` are raw log entries, `actions` all actions (custom scoring),
+ * `ownFx` the custom effects.
  * Returns everything the app shows: live Power, averages, baseline, timers, effects, today's curve.
  */
-export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
+export function runEngine({ entries, actions, ownFx = [], now, K = DEFAULT_K }) {
   const nowM = Math.floor(now / MINUTE)
   const tune = tuningOf(actions)
   const actionMap = new Map(actions.map((a) => [a.id, a]))
+  const own = ownEffects(ownFx, actionMap)
   const items = entries
     .map((entry) => {
       const s = Math.floor(Date.parse(entry.start) / MINUTE)
@@ -624,7 +667,7 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
   for (const list of events.values()) list.sort((a, b) => a.order - b.order)
 
   // Resume from the latest snapshot still valid for this log and these settings
-  const config = fnv(JSON.stringify([K, tune, actions.filter((a) => a.scoring).map((a) => [a.id, a.scoring, a.emoji, a.name])]))
+  const config = fnv(JSON.stringify([K, tune, own, actions.filter((a) => a.scoring).map((a) => [a.id, a.scoring, a.emoji, a.name])]))
   const prefix = [2166136261]
   for (const x of items) prefix.push(fnv(`${x.entry.id}|${x.entry.updatedAt}|${x.entry.start}|${x.entry.end}`, prefix.at(-1)))
   const countBefore = (m) => {
@@ -645,7 +688,7 @@ export function runEngine({ entries, actions, now, K = DEFAULT_K }) {
     const hit = snapshots.get(keyAt(sleepStarts[i]))
     if (hit) st = copyState(hit)
   }
-  st ??= newState(sleeps[0]?.s ?? nowM, firstM, tune)
+  st ??= newState(sleeps[0]?.s ?? nowM, firstM, tune, own)
 
   let last = null
   for (let m = st.m; m <= nowM; m++) {

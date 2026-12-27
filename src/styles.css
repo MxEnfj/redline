@@ -768,3 +768,62 @@ html.recovery .t-card { --t-untracked: #465673; --t-left: #22304a; }
 .t-day-top .chevron { margin-left: 0; }
 .t-bar { display: flex; gap: 2px; height: 8px; margin-top: 8px; border-radius: 4px; overflow: hidden; }
 .t-bar i { flex: 0 1 0; min-width: 0; }
+
+/* Settings: sub-screens, custom effects, history file */
+.sheet-back { width: 40px; height: 44px; margin-left: -12px; font-size: 28px; line-height: 1; color: var(--silver); }
+.set-rows { border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 62px; padding: 10px 0; text-align: left; font-weight: 500; }
+.set-row + .set-row { border-top: 1px solid var(--border); }
+.set-row:active { opacity: .6; }
+.set-row > span:first-child { min-width: 0; }
+.set-row i { display: block; margin-top: 2px; overflow: hidden; font-size: 12.5px; font-style: normal; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.set-row > .muted { font-size: 22px; }
+.hf-buttons { margin-top: 10px; }
+.hf-note { margin-top: 12px; font-size: 13.5px; overflow-wrap: anywhere; }
+.btn.small.hf-undo { margin-top: 8px; padding-left: 0; text-decoration: underline; text-underline-offset: 3px; }
+.hf-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.hf-table th { padding: 7px 0; font-weight: 400; text-align: left; color: var(--silver); }
+.hf-table thead th { font-size: 12px; color: var(--muted); }
+.hf-table td, .hf-table thead th { text-align: right; font-variant-numeric: tabular-nums; }
+.hf-table tbody tr { border-top: 1px solid var(--border); }
+.hf-table td:last-child { color: var(--muted); }
+.fx-power { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 10px; }
+.fx-power .num-input { height: 50px; }
+.field .num-input input:not([type='radio']) { height: 100%; padding: 0; border: 0; border-radius: 0; background: none; }
+.fx-length { margin-top: 10px; }
+.length .num-input { padding-right: 4px; }
+.form .length select { flex: none; width: auto; height: 38px; padding: 0 4px; border: 0; background: none; color: var(--silver); font-size: 14px; }
+.length select option { background: var(--card); color: var(--white); }
+.fx-links > div + div { margin-top: 12px; }
+.fx-links > div > span { display: block; margin-bottom: 6px; }
+
+/* Notification settings */
+.nt-off { padding: 10px 12px; border: 1px dashed var(--line-dashed); border-radius: 10px; font-size: 13px; color: var(--silver); }
+.nt-modes { display: flex; flex-direction: column; gap: 8px; }
+.nt-modes input { position: absolute; opacity: 0; pointer-events: none; }
+.nt-modes label > span { display: block; padding: 10px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.nt-modes :checked + span { border-color: var(--silver); background: var(--chip); }
+.nt-modes :focus-visible + span { outline: 2px solid var(--silver); outline-offset: 2px; }
+.nt-modes b { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.nt-modes em { font-style: normal; }
+.nt-modes i { display: block; font-size: 12.5px; font-style: normal; }
+.nt-modes :checked + span i { color: var(--silver); }
+.nt-list { display: flex; flex-direction: column; gap: 14px; }
+.nt-list p { margin-top: 6px; }
+.nt-preview { display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: var(--raise); border-radius: 14px; }
+.nt-preview > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.nt-preview b { display: block; font-size: 14px; }
+.nt-preview span span { display: block; font-size: 13px; color: var(--silver); }
+.nt-emoji { flex: none; font-size: 22px; }
+.nt-rules { display: flex; flex-direction: column; gap: 10px; }
+.nt-rules dt { font-weight: 600; font-size: 14px; }
+.nt-rules dd { font-size: 13px; color: var(--silver); }
+.nt-snooze { display: flex; align-items: flex-end; gap: 10px; }
+.nt-snooze .length { flex: 1; }
+.nt-check + .nt-check { border-top: 1px solid var(--border); }
+.nt-check > label { display: flex; gap: 12px; padding: 12px 0; font-weight: 500; cursor: pointer; }
+.nt-check > label input { flex: none; width: 20px; height: 20px; margin-top: 1px; }
+.nt-check > label i { display: block; margin-top: 2px; font-size: 12.5px; font-style: normal; font-weight: 400; }
+.nt-check-body { padding: 0 0 14px 32px; }
+.nt-check-body > .small { margin-top: 8px; }
+.nt-below { display: block; width: 150px; }

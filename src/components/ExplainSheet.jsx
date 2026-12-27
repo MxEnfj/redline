@@ -2,7 +2,7 @@ import { explain } from '../explain'
 import Sheet from './Sheet'
 
 /** How an action is scored. Opens on top of the entry's edit window. */
-export default function ExplainSheet({ action, sections = explain(action), onClose }) {
+export default function ExplainSheet({ action, ownFx, sections = explain(action, ownFx), onClose }) {
   return (
     <Sheet title={`How ${action?.emoji ?? ''} ${action?.name ?? 'this'} scores`} onClose={onClose}>
       <div className="explain">

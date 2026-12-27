@@ -12,7 +12,7 @@ import { NoteFields, cleanNote } from './NoteSheet'
 import Sheet from './Sheet'
 
 /** `output`: the score of every output day, for output entries. */
-export default function EditEntry({ entry, action, output, onClose }) {
+export default function EditEntry({ entry, action, ownFx, output, onClose }) {
   const [explaining, setExplaining] = useState(false)
   const [start, setStart] = useState(toInput(entry.start))
   const [end, setEnd] = useState(toInput(entry.end))
@@ -54,7 +54,7 @@ export default function EditEntry({ entry, action, output, onClose }) {
       onClose={onClose}
       extra={!isNote && <button type="button" className="round-btn" aria-label="How this action is scored" onClick={() => setExplaining(true)}>?</button>}
     >
-      {explaining && <ExplainSheet action={isOutput(entry) ? { emoji: entry.emoji, name: entry.name } : action} sections={sections} onClose={() => setExplaining(false)} />}
+      {explaining && <ExplainSheet action={isOutput(entry) ? { emoji: entry.emoji, name: entry.name } : action} ownFx={ownFx} sections={sections} onClose={() => setExplaining(false)} />}
       <form className="form" noValidate onSubmit={save}>
         {isNote && <NoteFields note={note} onChange={(v) => { setNote(v); setError(null) }} />}
         <label className="field">

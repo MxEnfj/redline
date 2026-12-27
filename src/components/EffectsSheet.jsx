@@ -12,7 +12,7 @@ export default function EffectsSheet({ effects, timers, onClose }) {
       <ul className="effects-list">
         {rows.map((p) => (
           <li key={p.key}>
-            <span className={`ring${p.effect ? '' : ' silver'}`}>{p.emoji}</span>
+            <span className={`ring${p.effect && p.value < 0 ? '' : ' silver'}`}>{p.emoji}</span>
             <span className="effects-text">
               <span className="row-name">{p.name}</span>
               <span className="muted">{p.clears}</span>

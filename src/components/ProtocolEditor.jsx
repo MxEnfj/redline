@@ -72,7 +72,7 @@ function OpSelect({ ops, value, onChange }) {
   )
 }
 
-function ConditionFields({ c, set, actions, plans }) {
+function ConditionFields({ c, set, actions, plans, effects }) {
   const t = CONDITION_TYPES[c.type]
   switch (t.fields) {
     case 'compare':
@@ -96,8 +96,9 @@ function ConditionFields({ c, set, actions, plans }) {
     case 'effect':
       return (
         <div className="p-stack">
-          <select aria-label="Status effect" value={c.effect} onChange={(e) => set({ effect: e.target.value })}>
-            {CLEAR_OPTIONS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          <select aria-label="Status effect" value={c.effect} onChange={(e) => set({ effect: e.target.value, effectName: effects.find(([id]) => id === e.target.value)?.[1] })}>
+            {effects.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            {!effects.some(([id]) => id === c.effect) && <option value={c.effect}>{c.effectName ?? 'Effect'} (deleted)</option>}
           </select>
           <Segmented name={`effect-${c.id}`} options={[[true, 'Present'], [false, 'Absent']]} value={c.value} onChange={(value) => set({ value })} />
         </div>
@@ -136,7 +137,7 @@ function ConditionFields({ c, set, actions, plans }) {
   }
 }
 
-function GroupEditor({ name, group, types, actions, plans, onChange }) {
+function GroupEditor({ name, group, types, actions, plans, effects, onChange }) {
   const set = (changes) => onChange({ ...group, ...changes })
   const setLogic = (logic) => set({ logic, specific: logic === 'specific' && !group.conditions.some((c) => c.id === group.specific) ? group.conditions[0]?.id ?? null : group.specific })
   const replace = (i, c) => set({ conditions: group.conditions.map((x, j) => (j === i ? c : x)) })
@@ -160,7 +161,7 @@ function GroupEditor({ name, group, types, actions, plans, onChange }) {
               </select>
               <button type="button" className="p-remove" aria-label="Remove condition" onClick={() => set({ conditions: group.conditions.filter((x) => x !== c) })}>×</button>
             </div>
-            <ConditionFields c={c} set={(changes) => replace(i, { ...c, ...changes })} actions={actions} plans={plans} />
+            <ConditionFields c={c} set={(changes) => replace(i, { ...c, ...changes })} actions={actions} plans={plans} effects={effects} />
           </li>
         ))}
       </ul>
@@ -247,14 +248,19 @@ function StepSheet({ step, actions, plans, plan, onSave, onDelete, onClose }) {
     set({ variants })
   }
   const n = Number(s.amount)
-  const ok = s.actionId && (s.type === 'sized' ? !!s.size : Number.isInteger(n) && n >= 1)
-    && Object.values(s.variants ?? {}).every((v) => Number.isInteger(Number(v.amount)) && Number(v.amount) >= 1)
+  const ok = s.kind === 'notify' || (s.actionId && (s.type === 'sized' ? !!s.size : Number.isInteger(n) && n >= 1)
+    && Object.values(s.variants ?? {}).every((v) => Number.isInteger(Number(v.amount)) && Number(v.amount) >= 1))
 
   return (
     <Sheet title={step ? 'Edit step' : 'New step'} onClose={onClose}>
       <div className="form">
-        <Segmented name="step-kind" options={[['power', 'Power action'], ['output', 'Output action']]} value={s.kind} onChange={setKind} />
-        {s.kind === 'power' ? (
+        <Segmented name="step-kind" options={[['power', 'Power'], ['output', 'Output'], ['notify', 'Notification']]} value={s.kind} onChange={setKind} />
+        {s.kind === 'notify' ? (
+          <p className="muted">
+            Goes out once every step before it is done, then counts as done. As the first step, it goes out when the protocol starts.
+            Write what it says in Settings (the gear) → Notifications → Custom, and pick this protocol there. Nothing is sent yet.
+          </p>
+        ) : s.kind === 'power' ? (
           <>
             <label className="field">
               <span>Action</span>
@@ -332,6 +338,7 @@ export default function ProtocolEditor({ protocol, actions, plans, plan, ctx, on
   const set = (changes) => setDraft((d) => ({ ...d, ...changes }))
   const original = useRef(JSON.stringify(draft))
   const dirty = JSON.stringify(draft) !== original.current
+  const effects = [...CLEAR_OPTIONS, ...(ctx?.effectNames ?? [])]
   const ready = { ...draft, trigger: numbers(draft.trigger), exit: numbers(draft.exit) }
   const error = protocolError(ready)
 
@@ -373,8 +380,8 @@ export default function ProtocolEditor({ protocol, actions, plans, plan, ctx, on
         </label>
       </div>
 
-      <GroupEditor name="trigger" group={draft.trigger} types={TRIGGER_TYPES} actions={actions} plans={plans} onChange={(trigger) => set({ trigger })} />
-      <GroupEditor name="exit" group={draft.exit} types={EXIT_TYPES} actions={actions} plans={plans} onChange={(exit) => set({ exit })} />
+      <GroupEditor name="trigger" group={draft.trigger} types={TRIGGER_TYPES} actions={actions} plans={plans} effects={effects} onChange={(trigger) => set({ trigger })} />
+      <GroupEditor name="exit" group={draft.exit} types={EXIT_TYPES} actions={actions} plans={plans} effects={effects} onChange={(exit) => set({ exit })} />
 
       <section className="p-group">
         <h2>Steps</h2>

@@ -27,6 +27,8 @@ const logged = (e, ctx) => !e.voided && ms(e.start) < ctx.now + MINUTE
 /** Entries that count for "today": the current output day, not voided. */
 const todays = (ctx, actionId) => ctx.entries.filter((e) => e.actionId === actionId && logged(e, ctx) && ms(e.start) >= ctx.todayStart)
 
+/** An effect's name, shipped or custom. `effectName` was stored with the condition, in case it's gone. */
+const effectName = (c, ctx) => EFFECTS[c.effect]?.name ?? ctx?.effectNames?.get(c.effect) ?? c.effectName ?? 'Effect'
 const actionName = (c, ctx) => {
   const a = ctx?.actionsById?.get(c.actionId)
   return a?.name ?? c.actionName ?? 'An action'
@@ -67,10 +69,10 @@ export const CONDITION_TYPES = {
     label: 'Status effect', trigger: true, exit: true, fields: 'effect', blank: { effect: 'sleepDebt', value: true },
     test: (c, ctx) => {
       const here = ctx.effects.has(c.effect)
-      return { ok: here === c.value, now: `${EFFECTS[c.effect]?.name ?? c.effect}: ${here ? 'yes' : 'no'}` }
+      return { ok: here === c.value, now: `${effectName(c, ctx)}: ${here ? 'yes' : 'no'}` }
     },
-    summary: (c) => {
-      const name = EFFECTS[c.effect]?.name ?? 'Effect'
+    summary: (c, ctx) => {
+      const name = effectName(c, ctx)
       return c.value ? name : `No ${lower(name)}`
     },
   },
@@ -189,6 +191,7 @@ const SIZE_RANK = { low: 0, small: 0, average: 1, big: 2 }
  * default action if the active plan has it, or else any output action from the active plan.
  */
 export function resolveStep(step, ctx) {
+  if (step.kind === 'notify') return { mode: 'notify', emoji: '🔔', name: 'Custom notification', type: 'notify', amount: 1 }
   if (step.kind === 'power') {
     const a = ctx.actionsById?.get(step.actionId)
     return { mode: 'power', actionId: step.actionId, emoji: a?.emoji ?? step.emoji, name: a?.name ?? step.name, type: step.type, amount: step.amount, size: step.size }
@@ -205,6 +208,7 @@ export function resolveStep(step, ctx) {
 
 /** "☕ Coffee ×1", "🍽️ Meal · Small", "💤 Nap 20 min", "🎯 Any output action ×1". */
 export function stepLabel(r) {
+  if (r.type === 'notify') return `${r.emoji} ${r.name}`
   if (r.type === 'sized') return `${r.emoji} ${r.name} · ${sizeLabel(r.size)}`
   if (r.type === 'timed') return `${r.emoji} ${r.name} ${r.amount} min`
   return `${r.emoji} ${r.name} ×${r.amount}`
@@ -214,6 +218,7 @@ const needOf = (r) => (r.type === 'sized' ? 1 : r.amount)
 
 /** How much `e` adds to a step, or null if it doesn't fit it. */
 function amountFor(r, e, ctx) {
+  if (r.mode === 'notify') return null
   if (r.mode === 'power') {
     if (e.kind === 'output' || e.actionId !== r.actionId) return null
     if (r.type === 'timed') return minutesOf(e, ctx.now)
@@ -255,12 +260,19 @@ export function stepProgress(protocol, instance, ctx) {
       break
     }
   }
-  for (const s of steps) s.have = Math.min(s.have, s.need)
+  for (const [i, s] of steps.entries()) {
+    // A notification has nothing to log: it goes out, and counts as done, once every step before it is.
+    if (s.r.mode === 'notify') {
+      s.done = steps.slice(0, i).every((x) => x.done)
+      s.have = s.done ? 1 : 0
+    } else s.have = Math.min(s.have, s.need)
+  }
   return steps
 }
 
 /** What's wrong with a step, or null. */
 export function stepError(step) {
+  if (step.kind === 'notify') return null
   if (!step.actionId) return 'Pick an action for every step.'
   if (step.type === 'sized') return step.size ? null : 'Pick a size.'
   const n = Number(step.amount)
@@ -271,6 +283,9 @@ export function stepError(step) {
   }
   return null
 }
+
+/** Protocols a custom notification can be wired to. */
+export const hasNotifyStep = (p) => p.steps.some((s) => s.kind === 'notify')
 
 /** The first problem in a protocol, or null. */
 export function protocolError(p) {

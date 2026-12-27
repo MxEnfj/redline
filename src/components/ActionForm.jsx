@@ -113,13 +113,18 @@ function ScoringFields({ type, scoring, set }) {
 }
 
 /** Creates an action, or edits a custom one (its type stays fixed). */
-export default function ActionForm({ action, onSave, confirmDelete, onDelete, onKeep }) {
+/** `effects`: the custom effects in use; `onSave` gets what the action does to each in `links`. */
+export default function ActionForm({ action, effects = [], onSave, confirmDelete, onDelete, onKeep }) {
   const [name, setName] = useState(action?.name ?? '')
   const [emoji, setEmoji] = useState(action?.emoji ?? '')
   const [type, setType] = useState(action?.type ?? 'tap')
   const [scoring, setScoring] = useState(() =>
     action?.scoring ? { ...structuredClone(DEFAULT_SCORING), ...structuredClone(action.scoring), causes: action.scoring.causes ?? DEFAULT_SCORING.causes } : DEFAULT_SCORING,
   )
+  const [links, setLinks] = useState(() =>
+    Object.fromEntries(effects.map((f) => [f.id, !action ? '' : f.startedBy.includes(action.id) ? 'starts' : f.clearedBy.includes(action.id) ? 'clears' : ''])),
+  )
+  const linked = Object.values(links).some(Boolean)
   const ready = name.trim() !== '' && emoji !== ''
 
   return (
@@ -127,7 +132,7 @@ export default function ActionForm({ action, onSave, confirmDelete, onDelete, on
       className="form"
       onSubmit={(e) => {
         e.preventDefault()
-        if (ready) onSave({ name: name.trim(), emoji, type, scoring: cleanScoring(scoring) })
+        if (ready) onSave({ name: name.trim(), emoji, type, scoring: cleanScoring(scoring) }, links)
       }}
     >
       {confirmDelete && (
@@ -157,11 +162,25 @@ export default function ActionForm({ action, onSave, confirmDelete, onDelete, on
       <label className="toggle">
         <span>
           Affects Power
-          <i className="muted">{scoring.enabled ? 'Changes your Power when logged.' : 'Log only.'}</i>
+          <i className="muted">{scoring.enabled ? 'Changes your Power when logged.' : linked ? 'No score of its own, only your effects below.' : 'Log only.'}</i>
         </span>
         <input type="checkbox" role="switch" checked={scoring.enabled} onChange={(e) => setScoring({ ...scoring, enabled: e.target.checked })} />
       </label>
       {scoring.enabled && <ScoringFields type={type} scoring={scoring} set={setScoring} />}
+
+      {effects.length > 0 && (
+        <fieldset className="field">
+          <legend>Your effects</legend>
+          <div className="fx-links">
+            {effects.map((f) => (
+              <div key={f.id}>
+                <span>{f.emoji} {f.name}</span>
+                <Segmented name={`link-${f.id}`} options={[['', 'Nothing'], ['starts', 'Starts'], ['clears', 'Clears']]} value={links[f.id]} onChange={(v) => setLinks({ ...links, [f.id]: v })} />
+              </div>
+            ))}
+          </div>
+        </fieldset>
+      )}
 
       <button type="submit" className="btn primary" disabled={!ready}>Save</button>
     </form>

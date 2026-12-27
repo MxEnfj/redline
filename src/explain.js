@@ -1,6 +1,6 @@
 // How each action is scored, in plain words, for the "?" pop-up.
-import { CAUSE_OPTIONS, CLEAR_OPTIONS, distractionCap, scoringOf } from './engine'
-import { gainPct, minuteLabel, signedNum, span } from './format'
+import { CAUSE_OPTIONS, CLEAR_OPTIONS, distractionCap, scoringOf } from './engine.js'
+import { gainPct, minuteLabel, signedNum, span } from './format.js'
 
 const signed = (v) => (v > 0 ? `+${v}` : `${v}`)
 const forMins = (m) => (m ? `for ${span(m)}` : 'for no time')
@@ -84,7 +84,7 @@ const label = (options, id) => options.find(([k]) => k === id)?.[1] ?? id
 
 function custom(action) {
   const sc = action.scoring
-  if (!sc?.enabled) return [['Log only', ["Affects Power is off, so this action doesn't change your Power."]]]
+  if (!sc?.enabled) return [['No score of its own', ["Affects Power is off for this action."]]]
   const sections = []
   if (action.type === 'tap') {
     const t = sc.tap
@@ -113,10 +113,19 @@ function custom(action) {
   return sections
 }
 
-/** Sections of [heading, lines] describing how `action` is scored. */
-export function explain(action) {
+/** What an action does to the user's own effects. */
+function ownSection(action, ownFx) {
+  const lines = ownFx.flatMap((f) => [
+    ...(f.startedBy.includes(action.id) ? [`Starts ${f.emoji} ${f.name}: ${signedNum(f.value)} ${f.mins === null ? 'until cleared' : `for ${span(f.mins)}`}.`] : []),
+    ...(f.clearedBy.includes(action.id) ? [`Clears ${f.emoji} ${f.name}.`] : []),
+  ])
+  return lines.length ? [[action.type === 'timed' ? 'Your effects, when it ends' : 'Your effects', lines]] : []
+}
+
+/** Sections of [heading, lines] describing how `action` is scored. `ownFx`: the custom effects in use. */
+export function explain(action, ownFx = []) {
   if (!action) return [['Unknown', ['This entry has no action to describe.']]]
-  return action.isDefault ? DEFAULTS[action.id]?.(scoringOf(action)) ?? [] : custom(action)
+  return [...(action.isDefault ? DEFAULTS[action.id]?.(scoringOf(action)) ?? [] : custom(action)), ...ownSection(action, ownFx)]
 }
 
 /** The same for an output entry. `row` is its action's line in that day's score, `gain` what the entry added. */

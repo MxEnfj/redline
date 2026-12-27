@@ -1,4 +1,5 @@
 import Dexie from 'dexie'
+import { TABLES, toFile } from './backup'
 import { defaultPlans, linkWeights, shares, withAction } from './output'
 import { defaultProtocol } from './protocols'
 
@@ -61,6 +62,8 @@ function openDb(name) {
     .upgrade(seedProtocols)
   // Settings (the gear). Only adds a table; notes and tuned numbers live in the tables above.
   db.version(5).stores({ settings: 'key' })
+  // Custom effects, and what was here before the last loaded file. Only adds tables.
+  db.version(6).stores({ effects: 'id', backups: 'key' })
   // Runs once, when a database is first created.
   db.on('populate', (tx) => {
     const at = new Date().toISOString()
@@ -110,17 +113,45 @@ export async function loadSandboxHistory({ entries, planVersions, planSwitches }
   })
 }
 
-export async function exportAll() {
-  const [actions, entries, planVersions, planSwitches, protocols, protocolInstances, settings] = await Promise.all(
-    [db.actions, db.entries, db.planVersions, db.planSwitches, db.protocols, db.protocolInstances, db.settings].map((t) => t.toArray()),
-  )
-  return { exportedAt: new Date().toISOString(), sandbox: inSandbox(), actions, entries, planVersions, planSwitches, protocols, protocolInstances, settings }
+// ---------- The whole history, to a file and back ----------
+
+const readTables = async () => Object.fromEntries(await Promise.all(TABLES.map(async (t) => [t, await db.table(t).toArray()])))
+const allTables = () => [...TABLES, 'backups'].map((t) => db.table(t))
+
+export const exportAll = async () => toFile(await readTables(), { at: new Date().toISOString(), sandbox: inSandbox() })
+
+async function replaceTables(tables) {
+  // What was here stays, running timers included, so a load can be undone.
+  await db.backups.put({ key: 'before-load', at: new Date().toISOString(), tables: await readTables() })
+  await Promise.all(TABLES.map((t) => db.table(t).clear()))
+  await Promise.all(TABLES.map((t) => db.table(t).bulkAdd(tables[t] ?? [])))
 }
+
+/** Puts back what was here before the last load. What's here now takes its place, so it works both ways. */
+export const undoLoad = () =>
+  db.transaction('rw', allTables(), async () => {
+    const before = await db.backups.get('before-load')
+    if (before) await replaceTables(before.tables)
+  })
+
+/** Replaces everything with the tables of a file (see readFile). All of it goes in, or nothing changes. */
+export const loadAll = (tables) =>
+  db.transaction('rw', allTables(), async (tx) => {
+    await replaceTables(tables)
+    // Files from older versions can miss what later ones added.
+    const at = new Date().toISOString()
+    const here = new Set(tables.actions.map((a) => a.id))
+    await db.actions.bulkAdd(DEFAULT_ACTIONS.map((def, order) => defaultAction(def, order, at)).filter((a) => !here.has(a.id)))
+    if (!tables.planVersions.length || !tables.planSwitches.length) {
+      await Promise.all([db.planVersions.clear(), db.planSwitches.clear()])
+      await seedPlans(tx)
+    }
+  })
 
 export const saveSetting = (key, value) => db.settings.put({ key, value })
 
 // randomUUID only exists on https and localhost; the fallback covers testing over a local network.
-const newId = () =>
+export const newId = () =>
   crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 const now = () => new Date().toISOString()
@@ -192,9 +223,11 @@ export const deleteEntry = (id) => db.entries.delete(id)
 export function createAction({ name, emoji, type, scoring = null }) {
   return db.transaction('rw', db.actions, async () => {
     const last = await db.actions.orderBy('order').last()
+    const id = newId()
     await db.actions.add({
-      id: newId(), name, emoji, type, scoring, isDefault: false, order: (last?.order ?? -1) + 1, createdAt: now(), deletedAt: null,
+      id, name, emoji, type, scoring, isDefault: false, order: (last?.order ?? -1) + 1, createdAt: now(), deletedAt: null,
     })
+    return id
   })
 }
 
@@ -203,6 +236,25 @@ export const updateAction = (id, { name, emoji, scoring = null }) => db.actions.
 export const saveTuning = (id, tuning) => db.actions.update(id, { tuning })
 // Soft delete, so old entries still resolve.
 export const deleteAction = (id) => db.actions.update(id, { deletedAt: now() })
+
+// ---------- Custom effects ----------
+
+/** Creates an effect, or saves an edit when it has an id. */
+export const saveEffect = ({ id, ...fields }) =>
+  id ? db.effects.update(id, fields) : db.effects.add({ id: newId(), ...fields, createdAt: now(), deletedAt: null })
+// Soft delete, so the days it was active keep their score.
+export const deleteEffect = (id) => db.effects.update(id, { deletedAt: now() })
+
+/** What logging one action does to each effect: `links` is { effectId: 'starts' | 'clears' | '' }. */
+export const linkEffects = (actionId, links) =>
+  db.transaction('rw', db.effects, async () => {
+    for (const [id, link] of Object.entries(links)) {
+      const f = await db.effects.get(id)
+      if (!f) continue
+      const set = (ids, on) => [...ids.filter((x) => x !== actionId), ...(on ? [actionId] : [])]
+      await db.effects.update(id, { startedBy: set(f.startedBy, link === 'starts'), clearedBy: set(f.clearedBy, link === 'clears') })
+    }
+  })
 
 // ---------- Output ----------
 
